@@ -490,7 +490,6 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
         <div class="speakrow"><button class="btn speak" id="pinSpeak" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Speak</button></div>
       </div>
       <p class="settings-note" id="pinMeta"></p>
-      <label class="checkrow"><input type="checkbox" id="pinToPhone" checked> Also save the photo to this phone</label>
       <div class="rprow"><button class="btn ghost" type="button" id="pinRetake">Retake</button><button class="btn primary" type="button" id="pinSave">Save photo</button></div>
     </div>
   </section>
@@ -1581,7 +1580,7 @@ async function openPinSheet(file) {
   const now = Date.now(), takenAt = file.lastModified && Math.abs(now - file.lastModified) < 864e5 * 365 ? file.lastModified : now;
   pinState = { ...pendingPin, img, url, w: Math.round(img.naturalWidth * k), h: Math.round(img.naturalHeight * k), takenAt, where, loc: room ? where : '', ref: await db.get('nextRef', 1) };
   const t = $('.toast'); if (t) t.hidden = true;
-  $('#pinDesc').value = ''; $('#pinToPhone').checked = await db.get('pinToPhone', true);
+  $('#pinDesc').value = '';
   $('#pinMeta').textContent = `Taken ${fmtStamp(takenAt)}${where ? ' at ' + where : ''}. It will be ${refStr(pinState.ref)}.`;
   drawPinPreview();
   $('#pinSheet').hidden = false; $('#pinSheet').scrollTop = 0; document.body.style.overflow = 'hidden';
@@ -1608,11 +1607,8 @@ $('#pinSave').onclick = async () => {
   stopVoice();
   const label = $('#pinDesc').value.trim();
   if (!label) { toast('Add a description first. It becomes the label on the photo.'); $('#pinDesc').focus(); return; }
-  // stamp and hand the photo to the phone straight away, while the tap still counts
   const c = document.createElement('canvas'); drawStamp(c, s.img, s.w, s.h, label, s.takenAt, s.where, s.ref);
   const blob = dataURLToBlob(c.toDataURL('image/jpeg', 0.85));
-  const toPhone = $('#pinToPhone').checked; db.set('pinToPhone', toPhone);
-  const saving = toPhone ? savePhotosToPhone([{ blob, name: photoName(s.ref, s.takenAt, s.where) }]) : null;
   const o = document.createElement('canvas'); o.width = s.w; o.height = s.h; o.getContext('2d').drawImage(s.img, 0, 0, s.w, s.h);
   const orig = await canvasToBlob(o, 0.82);
   const n = Math.max(await db.get('nextRef', 1), s.ref); const ref = n === s.ref ? s.ref : n;
@@ -1623,7 +1619,6 @@ $('#pinSave').onclick = async () => {
   if (!rec.roomId) delete rec.roomId;
   await db.put(rec); records.push(rec);
   if (ref !== s.ref) await restampPhotos(rec, true);
-  await saving;
   closePinSheet(false); renderList(); refreshPlanViews(); cheer(ref);
 };
 // a labelled photo follows its snag: if the description changes, the label on the photo is redrawn
