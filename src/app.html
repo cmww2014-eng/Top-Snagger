@@ -777,18 +777,21 @@ function setupSR() {
     kind: 'browser',
     start(onPartial, onFinal, onEnd, onFail) {
       let started = false, failed = false;
-      const fail = msg => { if (failed) return; failed = true; try { rec.abort(); } catch {} onFail(msg); };
+      const fail = (msg, keep) => { if (failed) return; failed = true; try { rec.abort(); } catch {} onFail(msg, keep); };
       try {
-        rec = new SR(); rec.lang = navigator.language || 'en-GB'; rec.continuous = true; rec.interimResults = true;
+        // Android repeats earlier words in continuous mode, so there it listens for one go and stops at a pause
+        rec = new SR(); rec.lang = navigator.language || 'en-GB'; rec.continuous = !/Android/i.test(navigator.userAgent); rec.interimResults = true;
         rec.onstart = () => { started = true; };
         rec.onresult = ev => { started = true; let interim = ''; for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) onFinal(t); else interim += t; } onPartial(interim); };
         rec.onerror = ev => {
           if (ev.error === 'no-speech' || ev.error === 'aborted') return;
-          fail(ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'The microphone is blocked for this app.' : 'Voice input stopped (' + ev.error + ').');
+          if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { fail('The microphone is blocked for this app. Allow it in the phone settings for Chrome or the app.', true); return; }
+          // no signal and similar: try again next time, and use the keyboard microphone for now
+          fail(ev.error === 'network' ? 'Speak needs a phone signal.' : 'Voice input stopped (' + ev.error + ').', true);
         };
         rec.onend = () => { if (!failed) onEnd(); };
         rec.start();
-        setTimeout(() => { if (!started && !failed && live) fail('Voice input did not start.'); }, 5000);
+        setTimeout(() => { if (!started && !failed && live) fail('Voice input did not start.', true); }, 5000);
       } catch { fail('Voice input is not available here.'); }
     },
     stop() { try { rec && rec.stop(); } catch {} }
@@ -817,8 +820,8 @@ function showVoiceHint() {
 function setSpeak(on, b = $('#speakBtn')) { b.classList.toggle('live', on); b.setAttribute('aria-pressed', on);
   b.innerHTML = on ? ICON.stop + 'Stop' : ICON.mic + 'Speak';
 }
-function keyboardFallback(msg, el = $('#f-raw')) {
-  voice = null; endLive(); if (el.id === 'f-raw') showVoiceHint(); el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
+function keyboardFallback(msg, el = $('#f-raw'), keep) {
+  if (!keep) voice = null; endLive(); if (el.id === 'f-raw') showVoiceHint(); el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
   if (msg) toast(msg + ' Use the microphone on your keyboard.');
 }
 function startVoice(el, btn = $('#speakBtn')) {
@@ -834,7 +837,7 @@ function startVoice(el, btn = $('#speakBtn')) {
     p => write(p),
     f => { if (!live) return; const t = f.trim(); if (t) live.committed += t.charAt(0).toUpperCase() + t.slice(1) + ' '; write(''); },
     () => { if (live && live.el === el) endLive(); },
-    msg => keyboardFallback(msg, el)
+    (msg, keep) => keyboardFallback(msg, el, keep)
   );
 }
 function endLive() {
