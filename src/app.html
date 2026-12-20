@@ -145,6 +145,18 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
 .top .mark.homeonly { width: 30px; height: 30px; border-radius: 7px; background: var(--accent); display: grid; place-items: center; flex: none; }
 .top .mark.homeonly svg { width: 24px; height: 24px; }
 .planbar .textbtn.small { background: transparent; border: 1.5px solid var(--line); color: var(--ink); border-radius: 999px; padding: 6px 12px; font-weight: 600; font-size: 14px; min-height: 36px; }
+.planbar .pinbtn { display: inline-flex; align-items: center; gap: 6px; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.planbar .pinbtn svg { width: 18px; height: 18px; }
+.planbar .pinbtn[aria-pressed="true"] { background: var(--focus); border-color: var(--focus); color: #fff; }
+.planbox svg.pinning { cursor: crosshair; }
+.pin path { fill: var(--focus); stroke: #fff; stroke-width: 1.5px; vector-effect: non-scaling-stroke; cursor: pointer; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+.pin.closed path { fill: var(--closed); }
+.pin.pending path { fill: var(--accent); }
+.pin text { fill: #fff; font-family: var(--f-body); font-weight: 800; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.pin.pending text { fill: var(--accent-ink); }
+.pinpreview { display: block; width: 100%; height: auto; border-radius: 10px; background: var(--sunken); box-shadow: var(--shadow); }
+.checkrow { display: flex; align-items: center; gap: 10px; font-weight: 600; min-height: 44px; }
+.checkrow input { width: 22px; height: 22px; accent-color: var(--accent); }
 .planbar .textbtn.small.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .planscroll { touch-action: none; overflow: auto; -webkit-overflow-scrolling: touch; padding: 0 var(--gutter-r) 220px var(--gutter-l); }
 .planbox { position: relative; max-width: none; min-width: 100%; }
@@ -225,6 +237,7 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
 .photo .x svg { width: 16px; height: 16px; }
 .photobtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .photobtns label { cursor: pointer; }
+.photobtns #edToPhone { grid-column: 1 / -1; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .saved { font-size: 13px; opacity: .75; white-space: nowrap; }
 .confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--defect-bg); color: var(--defect); border-radius: 12px; padding: 10px 12px; font-weight: 600; }
@@ -284,6 +297,8 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
     </div>
     <div class="menu" id="menu" hidden>
       <button type="button" id="unlockBtn">Load project layouts (passcode)</button>
+      <label for="planInput">Import a layout or drawing (PDF or image)</label>
+      <button type="button" id="exampleBtn">Add an example layout to try</button>
       <button type="button" id="xlsxAllBtn">Download all snags (Excel)</button>
       <button type="button" id="backupBtn">Back up all snags (.json)</button>
       <label for="restoreInput">Load a backup or layouts file…</label>
@@ -329,7 +344,7 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
     <div class="wrap form">
       <div class="field">
         <label for="f-location">Location</label>
-        <textarea id="f-location" data-k="location" rows="2" placeholder="Fills in from the room you pick on the layout"></textarea>
+        <textarea id="f-location" data-k="location" rows="2" placeholder="Room or area. Optional, add it any time"></textarea>
       </div>
       <div class="roomchip" id="edRoom" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.3-7-12a7 7 0 0 1 14 0c0 5.7-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg><span id="edRoomName"></span><button type="button" id="edRoomClear">Remove</button></div>
       <div class="field">
@@ -338,6 +353,7 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
         <div class="photobtns">
           <label class="btn dark" for="camInput"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H8l1.5-2h5L16 6h2.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg>Take photo</label>
           <label class="btn ghost" for="galInput"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>Add from gallery</label>
+          <button class="btn ghost" type="button" id="edToPhone" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Save to phone</button>
         </div>
         <input type="file" id="camInput" accept="image/*" capture="environment" class="visually-hidden">
         <input type="file" id="galInput" accept="image/*" multiple class="visually-hidden">
@@ -421,9 +437,10 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
       <p class="settings-note" id="pickNote" hidden>Choose the layout, then tap the room where the snag is.</p>
       <div class="list" id="planList" style="padding-block:0"></div>
       <button class="btn ghost block" type="button" id="pickSkip" hidden>Continue without a room</button>
-      <label class="btn primary block" for="planInput"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>Add a layout (PDF or image)</label>
+      <label class="btn primary block" for="planInput"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>Import a layout or drawing (PDF or image)</label>
       <input type="file" id="planInput" accept="image/*,application/pdf,.pdf" multiple class="visually-hidden">
       <label class="btn ghost block" for="restoreInput">Load a layouts file (.json)</label>
+      <button class="btn ghost block" type="button" id="plansExample">Add an example layout to try</button>
     </div>
   </section>
   <section class="sheet" id="planView" hidden aria-label="Layout">
@@ -441,17 +458,41 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
         <button type="button" id="hmReport">Create a report</button>
         <button type="button" id="hmXlsx">Download snag log (Excel)</button>
         <button type="button" id="hmUnlock">Load project layouts (passcode)</button>
-        <button type="button" id="hmLayouts">Add or manage layouts</button>
+        <label for="planInput">Import a layout or drawing (PDF or image)</label>
+        <button type="button" id="hmLayouts">Manage layouts</button>
+        <button type="button" id="hmExample">Add an example layout to try</button>
         <button type="button" id="hmBackup">Back up all snags (.json)</button>
         <label for="restoreInput">Load a backup or layouts file…</label>
         <button type="button" id="hmSettings">Settings</button>
       </div>
     </header>
     <div class="wrap planbar"><span class="hinttext" id="planHint"></span>
+      <button class="textbtn small pinbtn" id="pinBtn" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.3-7-12a7 7 0 0 1 14 0c0 5.7-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>Pin photo</button>
       <button class="textbtn small" id="editRoomsBtn" type="button">Edit rooms</button>
       <span class="zoom"><button type="button" id="zoomOut" aria-label="Zoom out">−</button><span id="zoomLbl" class="num">100%</span><button type="button" id="zoomIn" aria-label="Zoom in">+</button></span></div>
     <div class="planscroll"><div class="planbox" id="planBox"><img id="planImg" alt="Building layout"><svg id="planSvg" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
     <div class="roompanel" id="roomPanel" hidden></div>
+    <input type="file" id="pinCam" accept="image/*" capture="environment" class="visually-hidden">
+    <input type="file" id="pinGal" accept="image/*" class="visually-hidden">
+  </section>
+
+  <!-- label a photo pinned on a layout -->
+  <section class="sheet" id="pinSheet" hidden aria-label="Label the photo" style="z-index:46">
+    <header class="top"><div class="wrap">
+      <button class="iconbtn" id="pinBack" type="button" aria-label="Cancel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h1><span>Label the photo</span></h1>
+    </div></header>
+    <div class="wrap form">
+      <canvas id="pinCanvas" class="pinpreview" aria-label="Photo with its label"></canvas>
+      <div class="field">
+        <label for="pinDesc">Description (shown on the photo)</label>
+        <div class="inputwrap dict"><textarea id="pinDesc" rows="3" placeholder="e.g. Damaged plasterboard behind door"></textarea></div>
+        <div class="speakrow"><button class="btn speak" id="pinSpeak" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Speak</button></div>
+      </div>
+      <p class="settings-note" id="pinMeta"></p>
+      <label class="checkrow"><input type="checkbox" id="pinToPhone" checked> Also save the photo to this phone</label>
+      <div class="rprow"><button class="btn ghost" type="button" id="pinRetake">Retake</button><button class="btn primary" type="button" id="pinSave">Save photo</button></div>
+    </div>
   </section>
 
   <!-- passcode for the project layouts -->
@@ -646,6 +687,7 @@ async function openEditor(r, ctx) {
 }
 function setSeg(sel, v) { $$(sel + ' button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); }
 function renderEdPhotos() {
+  $('#edToPhone').hidden = !cur.photos.length;
   $('#edPhotos').innerHTML = cur.photos.map(p => `<div class="photo"><img src="${photoURL(p)}" alt="Snag photo"><button class="x" type="button" data-pid="${p.id}" aria-label="Remove photo">${ICON.x}</button></div>`).join('');
 }
 $('#edPhotos').addEventListener('click', e => {
@@ -683,6 +725,7 @@ async function saveCurrent() {
 }
 async function closeEditor(fromDelete) {
   stopVoice();
+  if (!fromDelete && cur && await restampPhotos(cur)) queueSave();
   if (!fromDelete && cur) await saveCurrent();
   cur = null;
   $('#editor').hidden = true; document.body.style.overflow = $('#planView').hidden && $('#plans').hidden ? '' : 'hidden';
@@ -771,33 +814,32 @@ function showVoiceHint() {
     ? 'Tap in the box above, then tap the <b>microphone at the bottom right of the keyboard</b> and speak. No microphone there? Turn on <b>Settings › General › Keyboard › Enable Dictation</b> on your iPhone.'
     : 'Tap in the box above, then tap the <b>microphone on your keyboard</b> and speak. On Gboard it is at the top right of the keyboard.'}</span>`;
 }
-function setSpeak(on) {
-  const b = $('#speakBtn'); b.classList.toggle('live', on); b.setAttribute('aria-pressed', on);
+function setSpeak(on, b = $('#speakBtn')) { b.classList.toggle('live', on); b.setAttribute('aria-pressed', on);
   b.innerHTML = on ? ICON.stop + 'Stop' : ICON.mic + 'Speak';
 }
-function keyboardFallback(msg) {
-  voice = null; endLive(); showVoiceHint();
-  const el = $('#f-raw'); el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
+function keyboardFallback(msg, el = $('#f-raw')) {
+  voice = null; endLive(); if (el.id === 'f-raw') showVoiceHint(); el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
   if (msg) toast(msg + ' Use the microphone on your keyboard.');
 }
-function startVoice(el) {
+function startVoice(el, btn = $('#speakBtn')) {
   const base = el.value && !/\s$/.test(el.value) ? el.value + ' ' : el.value;
-  live = { el, base, committed: '' }; setSpeak(true);
+  live = { el, btn, base, committed: '' }; setSpeak(true, btn);
   const write = partial => {
     if (!live || live.el !== el) return;
     el.value = (live.base + live.committed + (partial || '')).replace(/\s+$/, partial ? '' : ' ').trimStart();
-    if (cur) { cur[el.dataset.k] = el.value.trim(); queueSave(); }
+    if (cur && el.dataset.k) { cur[el.dataset.k] = el.value.trim(); queueSave(); }
+    el.dispatchEvent(new Event('voice'));
   };
   voice.start(
     p => write(p),
     f => { if (!live) return; const t = f.trim(); if (t) live.committed += t.charAt(0).toUpperCase() + t.slice(1) + ' '; write(''); },
     () => { if (live && live.el === el) endLive(); },
-    msg => keyboardFallback(msg)
+    msg => keyboardFallback(msg, el)
   );
 }
 function endLive() {
   if (!live) return;
-  const { el } = live; live = null; setSpeak(false);
+  const { el, btn } = live; live = null; setSpeak(false, btn);
   el.value = el.value.trim(); if (cur && el.dataset.k) { cur[el.dataset.k] = el.value; queueSave(); if (undoText != null) showUndo(false); }
 }
 function stopVoice() { if (live) { voice && voice.stop(); endLive(); } }
@@ -1217,7 +1259,7 @@ async function addPlanFiles(files) {
   if (!added) return;
   const last = plans[plans.length - 1].id;
   if (!homeMode) await enterHome(); else fillFloors();
-  if (added === 1) { setFloor(last); editing = true; renderPlan(); toast('Drag a box over each room to mark it.'); }
+  if (added === 1) { setFloor(last); toast('Layout added. Tap Pin photo, then tap a spot to tag a picture.'); }
   else toast(`Added ${added} layouts. Pick a floor from the list at the top.`);
   closePlans(); if (location.hash === '#list') history.back();
 }
@@ -1346,7 +1388,7 @@ function zoomAt(nz, cx = innerWidth / 2, cy = innerHeight / 2) {
   sc.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoomAt(Math.max(1, Math.min(MAXZOOM, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))), e.clientX, e.clientY); }, { passive: false });
 }
 $('#zoomOut').onclick = () => zoomAt(Math.max(1, zoom / 1.5));
-$('#editRoomsBtn').onclick = () => { editing = !editing; hideRoomPanel(); renderPlan(); };
+$('#editRoomsBtn').onclick = () => { editing = !editing; if (editing && pinMode) { pinMode = false; $('#pinBtn').setAttribute('aria-pressed', false); } hideRoomPanel(); renderPlan(); };
 function renderPlan() {
   if (!plan) return;
   const svg = $('#planSvg'); const fs = Math.max(plan.w, plan.h) / 48 / Math.pow(zoom, 0.75);  // labels stay a readable size when zoomed
@@ -1354,7 +1396,8 @@ function renderPlan() {
   $('#editRoomsBtn').textContent = editing ? 'Finish' : 'Edit rooms';
   $('#editRoomsBtn').classList.toggle('on', editing);
   $('#editRoomsBtn').hidden = picking && !editing && plan.rooms.length > 0;
-  $('#planHint').textContent = !editing && plan.rooms.length && homeMode ? 'Tap a room name to raise a snag. Drag to move, pinch to zoom; dots become names.' : picking && !editing ? (plan.rooms.length ? 'Tap the room where the snag is.' : 'No rooms marked on this layout yet. Tap Edit rooms to mark them.') : editing
+  $('#pinBtn').hidden = picking || editing; svg.classList.toggle('pinning', pinMode);
+  $('#planHint').textContent = pinMode ? 'Tap the spot on the drawing where the photo is. The camera opens next.' : !editing && !plan.rooms.length && !picking ? 'Tap Pin photo, then tap a spot to tag a picture there. Drag to move, pinch to zoom.' : !editing && plan.rooms.length && homeMode ? 'Tap a room name to raise a snag, or Pin photo to tag an exact spot. Drag to move, pinch to zoom.' : picking && !editing ? (plan.rooms.length ? 'Tap the room where the snag is.' : 'No rooms marked on this layout yet. Tap Edit rooms to mark them.') : editing
     ? 'Drag a box over each room to mark it. Tap a marked room to rename or remove it.'
     : plan.rooms.length ? (homeMode ? 'Tap a room to record a snag there.' : 'Tap a room to see its snags or record a new one.') : 'No rooms marked yet. Tap Edit rooms to mark them.';
   if (!editing) {
@@ -1376,7 +1419,11 @@ function renderPlan() {
         <rect x="${cx - w / 2}" y="${cy - ph / 2}" width="${w}" height="${ph}" rx="${ph / 2}"></rect>
         <text x="${cx}" y="${cy}" font-size="${f}">${esc(r.name)}${n ? `<tspan class="n" dx="${f * 0.5}">${n}</tspan>` : ''}</text></g>`);
     }
-    svg.innerHTML = out.reverse().join('');
+    // photo pins: a marker at the exact spot, numbered with the snag
+    const pr = 13 * u, pins = records.filter(r => r.planId === plan.id && r.pin).map(r => ({ x: r.pin.x, y: r.pin.y, id: r.id, n: String(r.ref % 1000), cls: r.status === 'closed' ? ' closed' : '' }));
+    if (pendingPin && pendingPin.planId === plan.id) pins.push({ x: pendingPin.x, y: pendingPin.y, id: '', n: '+', cls: ' pending' });
+    const pinSvg = pins.map(q => `<g class="pin${q.cls}" data-pin="${q.id}"><path d="M${q.x} ${q.y} L${q.x - pr * 0.62} ${q.y - pr * 1.25} A${pr} ${pr} 0 1 1 ${q.x + pr * 0.62} ${q.y - pr * 1.25} Z"></path><text x="${q.x}" y="${q.y - pr * 1.95}" font-size="${pr * (q.n.length > 2 ? 0.8 : 1)}">${q.n}</text></g>`).join('');
+    svg.innerHTML = out.reverse().join('') + pinSvg;
     return;
   }
   svg.innerHTML = plan.rooms.map(r => {
@@ -1409,6 +1456,9 @@ svg.addEventListener('pointerup', () => {
 });
 svg.addEventListener('pointercancel', () => { draft = null; renderPlan(); });
 svg.addEventListener('click', e => {
+  if (plan && pinMode) { placePin(e); return; }
+  const pg = e.target.closest('.pin');
+  if (pg && plan && !editing) { const r = byId(pg.dataset.pin); if (r) openEditor(r); return; }
   const g = e.target.closest('.room'); if (!g || !plan) return;
   const room = plan.rooms.find(r => r.id === g.dataset.rid); if (!room) return;
   panelRoom = room.id; renderPlan();
@@ -1445,17 +1495,211 @@ function showRoomSnags(room) {
   $('#rpNew').onclick = () => openEditor(null, { planId: plan.id, roomId: room.id });
   $$('.rpitem', p).forEach(b => b.onclick = () => openEditor(byId(b.dataset.id)));
 }
+/* --- photos pinned to a point on a layout, labelled with a description, date and time --- */
+let pinMode = false, pendingPin = null, pinState = null;
+const fmtStamp = ts => new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function inRoom(room, x, y) {
+  if (room.pts) {
+    const q = room.pts.split(' ').map(s => s.split(',').map(Number)); let inside = false;
+    for (let i = 0, j = q.length - 1; i < q.length; j = i++) { const [xi, yi] = q[i], [xj, yj] = q[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; }
+    return inside;
+  }
+  return x >= room.x && x <= room.x + room.w && y >= room.y && y <= room.y + room.h;
+}
+function setPinMode(on) {
+  pinMode = on; $('#pinBtn').setAttribute('aria-pressed', on);
+  if (on) { editing = false; hideRoomPanel(); toast('Tap the spot on the drawing where the photo is.'); }
+  renderPlan();
+}
+$('#pinBtn').onclick = () => setPinMode(!pinMode);
+function placePin(e) {
+  const p = svgPoint(e), room = [...plan.rooms].sort((a, b) => a.w * a.h - b.w * b.h).find(r => inRoom(r, p.x, p.y));
+  pendingPin = { planId: plan.id, x: Math.round(p.x), y: Math.round(p.y), roomId: room ? room.id : undefined };
+  setPinMode(false);
+  $('#pinCam').click();
+}
+// cancelling the camera takes the pin away again
+const dropPending = () => { if (pendingPin && $('#pinSheet').hidden) { pendingPin = null; renderPlan(); } };
+['#pinCam', '#pinGal'].forEach(s => {
+  $(s).addEventListener('cancel', dropPending);
+  $(s).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openPinSheet(f); else dropPending(); });
+});
+const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+// draws the photo with a band along the bottom: the description, then date and time, place and snag number
+function drawStamp(c, img, w, h, label, takenAt, where, ref) {
+  c.width = w; c.height = h; const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, w, h);
+  const fs = Math.max(18, Math.round(Math.min(w, h * 1.3) / 26)), pad = Math.round(fs * 0.6), lh = Math.round(fs * 1.25);
+  const maxW = w - pad * 2 - fs * 0.4;
+  g.font = `700 ${fs}px Arial, Helvetica, sans-serif`;
+  const words = (label || '').trim().split(/\s+/).filter(Boolean), lines = [];
+  let line = '';
+  for (const wd of words) { const t = line ? line + ' ' + wd : wd; if (g.measureText(t).width > maxW && line) { lines.push(line); line = wd; } else line = t; }
+  if (line) lines.push(line);
+  if (lines.length > 4) { lines.length = 4; let l = lines[3]; while (l && g.measureText(l + '…').width > maxW) l = l.slice(0, -1); lines[3] = l + '…'; }
+  const mfs = Math.round(fs * 0.78), meta = [fmtStamp(takenAt), where, ref ? refStr(ref) : ''].filter(Boolean).join('  ·  ');
+  const bandH = pad * 2 + lines.length * lh + Math.round(mfs * 1.3);
+  g.fillStyle = 'rgba(12,18,24,0.72)'; g.fillRect(0, h - bandH, w, bandH);
+  g.fillStyle = '#ffc21a'; g.fillRect(0, h - bandH, Math.max(4, Math.round(fs * 0.22)), bandH);
+  g.textBaseline = 'top'; g.fillStyle = '#fff';
+  lines.forEach((l, i) => g.fillText(l, pad + fs * 0.4, h - bandH + pad + i * lh));
+  g.font = `600 ${mfs}px Arial, Helvetica, sans-serif`; g.fillStyle = '#ffc21a';
+  let m = meta; while (m && g.measureText(m).width > maxW) m = m.slice(0, -1);
+  g.fillText(m === meta ? m : m + '…', pad + fs * 0.4, h - bandH + pad + lines.length * lh + Math.round(mfs * 0.15));
+}
+const dataURLToBlob = d => { const [h, b] = d.split(','), bin = atob(b), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: h.slice(5).split(';')[0] }); };
+const photoName = (ref, ts, where) => `${ref ? refStr(ref) + ' ' : ''}${new Date(ts - new Date(ts).getTimezoneOffset() * 6e4).toISOString().slice(0, 16).replace('T', ' ').replace(':', '')}${where ? ' ' + where : ''}`.replace(/[\\/:*?"<>|·]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80) + '.jpg';
+// "save to phone": the share sheet on iPhone (Save Image puts it in Photos), a download elsewhere
+async function savePhotosToPhone(items) {
+  if (!items.length) return;
+  if (inViewer()) { for (const it of items) await offerFile(it.blob, it.name); return; }
+  const files = items.map(it => new File([it.blob], it.name, { type: 'image/jpeg' }));
+  if (isIOS && navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+  }
+  for (const it of items) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(it.blob); a.download = it.name; document.body.append(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+  }
+  toast(items.length > 1 ? `${items.length} photos saved to Downloads` : 'Photo saved to Downloads');
+}
+async function openPinSheet(file) {
+  if (!pendingPin) return;
+  if (pinState) URL.revokeObjectURL(pinState.url);
+  const url = URL.createObjectURL(file);
+  let img; try { img = await loadImg(url); } catch { URL.revokeObjectURL(url); toast('That photo could not be read.'); dropPending(); return; }
+  const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const p = planById(pendingPin.planId), room = p && p.rooms.find(r => r.id === pendingPin.roomId);
+  const where = room ? room.name + (plans.length > 1 ? ' · ' + shortPlan(p.name) : '') : (p ? shortPlan(p.name) : '');
+  const now = Date.now(), takenAt = file.lastModified && Math.abs(now - file.lastModified) < 864e5 * 365 ? file.lastModified : now;
+  pinState = { ...pendingPin, img, url, w: Math.round(img.naturalWidth * k), h: Math.round(img.naturalHeight * k), takenAt, where, loc: room ? where : '', ref: await db.get('nextRef', 1) };
+  const t = $('.toast'); if (t) t.hidden = true;
+  $('#pinDesc').value = ''; $('#pinToPhone').checked = await db.get('pinToPhone', true);
+  $('#pinMeta').textContent = `Taken ${fmtStamp(takenAt)}${where ? ' at ' + where : ''}. It will be ${refStr(pinState.ref)}.`;
+  drawPinPreview();
+  $('#pinSheet').hidden = false; $('#pinSheet').scrollTop = 0; document.body.style.overflow = 'hidden';
+  if (location.hash !== '#pin') history.pushState(null, '', '#pin');
+}
+function drawPinPreview() { const s = pinState; if (s) drawStamp($('#pinCanvas'), s.img, s.w, s.h, $('#pinDesc').value || 'Add a description', s.takenAt, s.where, s.ref); }
+['input', 'voice'].forEach(ev => $('#pinDesc').addEventListener(ev, drawPinPreview));
+$('#pinSpeak').onclick = () => {
+  if (live) { stopVoice(); return; }
+  if (!voice) { keyboardFallback('', $('#pinDesc')); toast('Tap the microphone on your keyboard and speak.'); return; }
+  startVoice($('#pinDesc'), $('#pinSpeak'));
+};
+function closePinSheet(keepPin) {
+  stopVoice(); if (pinState) URL.revokeObjectURL(pinState.url);
+  pinState = null; if (!keepPin) pendingPin = null;
+  $('#pinSheet').hidden = true; document.body.style.overflow = $('#planView').hidden ? '' : 'hidden';
+  renderPlan();
+  if (location.hash === '#pin') history.back();
+}
+$('#pinBack').onclick = () => closePinSheet(false);
+$('#pinRetake').onclick = () => { stopVoice(); $('#pinCam').click(); };
+$('#pinSave').onclick = async () => {
+  const s = pinState; if (!s) return;
+  stopVoice();
+  const label = $('#pinDesc').value.trim();
+  if (!label) { toast('Add a description first. It becomes the label on the photo.'); $('#pinDesc').focus(); return; }
+  // stamp and hand the photo to the phone straight away, while the tap still counts
+  const c = document.createElement('canvas'); drawStamp(c, s.img, s.w, s.h, label, s.takenAt, s.where, s.ref);
+  const blob = dataURLToBlob(c.toDataURL('image/jpeg', 0.85));
+  const toPhone = $('#pinToPhone').checked; db.set('pinToPhone', toPhone);
+  const saving = toPhone ? savePhotosToPhone([{ blob, name: photoName(s.ref, s.takenAt, s.where) }]) : null;
+  const o = document.createElement('canvas'); o.width = s.w; o.height = s.h; o.getContext('2d').drawImage(s.img, 0, 0, s.w, s.h);
+  const orig = await canvasToBlob(o, 0.82);
+  const n = Math.max(await db.get('nextRef', 1), s.ref); const ref = n === s.ref ? s.ref : n;
+  await db.set('nextRef', ref + 1);
+  const rec = { id: uid(), ref, createdAt: s.takenAt, updatedAt: Date.now(), site: settings.project || '', raw: label, element: '', location: s.loc, description: label, action: '', trade: '', tidiedRaw: '', category: 'defect', status: 'open', work: '',
+    planId: s.planId, roomId: s.roomId, pin: { x: s.x, y: s.y },
+    photos: [{ id: uid(), blob, orig, w: s.w, h: s.h, stamped: true, label, takenAt: s.takenAt, where: s.where, sref: ref }] };
+  if (!rec.roomId) delete rec.roomId;
+  await db.put(rec); records.push(rec);
+  if (ref !== s.ref) await restampPhotos(rec, true);
+  await saving;
+  closePinSheet(false); renderList(); refreshPlanViews(); cheer(ref);
+};
+// a labelled photo follows its snag: if the description changes, the label on the photo is redrawn
+async function restampPhotos(rec, force) {
+  let changed = false;
+  for (const p of rec.photos) {
+    if (!p.stamped || !p.orig) continue;
+    const label = (rec.description || '').trim() || p.label, where = rec.location || roomLabel(rec) || p.where;
+    if (!force && label === p.label && where === p.where && p.sref === rec.ref) continue;
+    const u = URL.createObjectURL(p.orig);
+    try { const img = await loadImg(u); const c = document.createElement('canvas'); drawStamp(c, img, p.w, p.h, label, p.takenAt, where, rec.ref); p.blob = await canvasToBlob(c, 0.85); p.label = label; p.where = where; p.sref = rec.ref; urlCache.delete(p.id); changed = true; }
+    catch {} finally { URL.revokeObjectURL(u); }
+  }
+  return changed;
+}
+// labelled copies of a snag's photos, for saving to the phone
+async function labelledPhotos(rec) {
+  const out = [];
+  for (const [i, p] of rec.photos.entries()) {
+    let blob = p.blob;
+    if (!p.stamped) {
+      const u = URL.createObjectURL(p.blob);
+      try { const img = await loadImg(u); const c = document.createElement('canvas'); drawStamp(c, img, p.w, p.h, rec.description || rec.raw || '', p.takenAt || rec.createdAt, rec.location || roomLabel(rec), rec.ref); blob = await canvasToBlob(c, 0.85); }
+      catch {} finally { URL.revokeObjectURL(u); }
+    }
+    out.push({ blob, name: photoName(rec.ref, p.takenAt || rec.createdAt, (rec.location || '').split(',')[0]).replace(/\.jpg$/, rec.photos.length > 1 ? ` (${i + 1}).jpg` : '.jpg') });
+  }
+  return out;
+}
+$('#edToPhone').onclick = async () => {
+  if (!cur || !cur.photos.length) return;
+  await restampPhotos(cur); renderEdPhotos();
+  await savePhotosToPhone(await labelledPhotos(cur));
+};
+/* --- a made-up example layout, to try the app without the project drawings --- */
+async function addExampleLayout() {
+  const W = 2400, H = 1600, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  // rooms: [name, x, y, w, h]
+  const R = [['Reception', 200, 200, 600, 500], ['Meeting room', 800, 200, 500, 500], ['Open plan office', 1300, 200, 900, 700], ['Corridor', 200, 700, 1100, 200],
+    ['Kitchen', 200, 900, 450, 500], ['WC', 650, 900, 300, 500], ['Store', 950, 900, 350, 500], ['Plant room', 1300, 900, 900, 500]];
+  // grid lines
+  g.strokeStyle = '#9db3c8'; g.lineWidth = 2; g.setLineDash([24, 10, 4, 10]); g.font = '600 34px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  [200, 800, 1300, 2200].forEach((x, i) => { g.beginPath(); g.moveTo(x, 90); g.lineTo(x, H - 90); g.stroke(); g.fillStyle = '#5b7690'; g.beginPath(); g.arc(x, 60, 30, 0, 7); g.stroke(); g.fillText(String(i + 1), x, 61); });
+  [200, 700, 1400].forEach((y, i) => { g.beginPath(); g.moveTo(90, y); g.lineTo(W - 90, y); g.stroke(); g.beginPath(); g.arc(60, y, 30, 0, 7); g.stroke(); g.fillText('ABC'[i], 60, y + 1); });
+  g.setLineDash([]);
+  // walls
+  g.strokeStyle = '#1b2833'; g.lineWidth = 22; g.strokeRect(200, 200, 2000, 1200);
+  g.lineWidth = 10;
+  const wall = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+  wall(800, 200, 800, 700); wall(1300, 200, 1300, 1400); wall(200, 700, 1300, 700); wall(200, 900, 2200, 900); wall(650, 900, 650, 1400); wall(950, 900, 950, 1400);
+  // doors: a gap and a swing
+  const door = (x, y, horiz) => { g.save(); g.strokeStyle = '#fff'; g.lineWidth = 14; horiz ? wall(x, y, x + 90, y) : wall(x, y, x, y + 90); g.restore(); g.lineWidth = 3; g.beginPath(); horiz ? g.arc(x, y, 90, 0, Math.PI / 2) : g.arc(x, y, 90, 0, Math.PI / 2); g.stroke(); g.lineWidth = 10; };
+  door(450, 700, true); door(1000, 700, true); door(1300, 750, false); door(380, 900, true); door(760, 900, true); door(1080, 900, true); door(1600, 900, true); door(900, 1400, true);
+  // windows
+  g.strokeStyle = '#4a90c8'; g.lineWidth = 8; [[300, 200, 650, 200], [900, 200, 1200, 200], [1400, 200, 2100, 200], [2200, 300, 2200, 800]].forEach(w => wall(...w));
+  // names
+  g.fillStyle = '#1b2833'; g.font = '600 40px Arial';
+  for (const [n, x, y, w, h] of R) g.fillText(n.toUpperCase(), x + w / 2, y + h / 2);
+  g.font = '700 46px Arial'; g.textAlign = 'left'; g.fillText('EXAMPLE OFFICE – GROUND FLOOR', 220, H - 60);
+  g.font = '400 28px Arial'; g.fillStyle = '#5b7690'; g.fillText('Made-up layout for trying out Top Snagger. Not a project drawing.', 1100, H - 56);
+  const name = 'Example office – Ground floor';
+  const old = plans.find(p => p.example); if (old) { setFloor(old.id); toast('The example layout is already loaded.'); return; }
+  const p = { id: uid(), name, example: true, blob: await canvasToBlob(c, 0.9), w: W, h: H, createdAt: Date.now(),
+    rooms: R.map(([n, x, y, w, h]) => ({ id: uid(), name: n, x, y, w, h })) };
+  plans.push(p); await planDb.put(p);
+  if (!homeMode) await enterHome(); else fillFloors();
+  setFloor(p.id); closePlans(); if (location.hash === '#list') history.back();
+  toast('Example layout added. Tap Pin photo, then tap a spot on it.');
+}
+['#exampleBtn', '#hmExample', '#plansExample'].forEach(s => $(s).onclick = () => { $('#menu').hidden = true; $('#homeMenu').hidden = true; addExampleLayout(); });
 /* --- home: the layout is the main screen, with a floor dropdown --- */
 let homeMode = false;
 function defaultFloor() {
-  return (plans.find(p => /–[^–]*ground/i.test(p.name)) || plans.find(p => /ground/i.test(p.name)) || plans[0]).id;
+  const ps = plans.filter(p => !p.example).length ? plans.filter(p => !p.example) : plans;
+  return (ps.find(p => /–[^–]*ground/i.test(p.name)) || ps.find(p => /ground/i.test(p.name)) || ps[0]).id;
 }
 function fillFloors() {
   $('#floorSel').innerHTML = plans.map(p => `<option value="${p.id}"${plan && plan.id === p.id ? ' selected' : ''}>${esc(shortPlan(p.name))}</option>`).join('');
 }
 function setFloor(id) {
   const p = planById(id); if (!p) return;
-  plan = p; editing = false; zoom = 1; panelRoom = null;
+  plan = p; editing = false; pinMode = false; $('#pinBtn').setAttribute('aria-pressed', false); zoom = 1; panelRoom = null;
   $('#planImg').src = planURL(plan);
   $('#planSvg').setAttribute('viewBox', `0 0 ${plan.w} ${plan.h}`);
   $('#planView').scrollTop = 0; fillFloors(); applyZoom(); renderPlan(); $('#roomPanel').hidden = true;
@@ -1599,6 +1843,15 @@ async function planFigure(p, items) {
     g.fillStyle = '#d92d20'; g.fillRect(x, y, Math.min(tw + fs * 0.6, Math.max(w, tw + fs * 0.6)), fs * 1.4);
     g.fillStyle = '#fff'; g.fillText(label, x + fs * 0.3, y + fs * 0.2);
   }
+  // photo pins at their exact spot
+  for (const it of items.filter(it => it.planId === p.id && it.pin)) {
+    const x = it.pin.x * k, y = it.pin.y * k, r = fs * 0.75;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x - r * 0.62, y - r * 1.25); g.arc(x, y - r * 1.95, r, Math.PI * 0.78, Math.PI * 0.22); g.closePath();
+    g.fillStyle = '#1d6fd1'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = Math.max(2, fs / 10); g.stroke();
+    const t = refStr(it.ref); g.font = `700 ${fs * 0.7}px Arial, sans-serif`; g.textBaseline = 'middle'; g.textAlign = 'left';
+    const tw = g.measureText(t).width; g.fillStyle = '#1d6fd1'; g.fillRect(x + r * 1.1, y - r * 2.5, tw + fs * 0.4, fs);
+    g.fillStyle = '#fff'; g.fillText(t, x + r * 1.1 + fs * 0.2, y - r * 2.5 + fs / 2);
+  }
   const blob = await canvasToBlob(c, 0.85);
   return { name: p.name, blob, bytes: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height, url: URL.createObjectURL(blob) };
 }
@@ -1631,7 +1884,7 @@ async function buildReport() {
   report = {
     title: 'Snagging report', site: sites.join(', '), client: defaults.client || '', preparedBy: settings.preparedBy || defaults.preparedBy || '',
     date: todayISO(), notes: '',
-    items: chosen.map(r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id) }))
+    items: chosen.map(r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id), pin: r.pin }))
   };
   openReport();
 }
@@ -1914,7 +2167,7 @@ async function makeXlsx(items) {
   const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
   return new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
-const recItem = r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id) });
+const recItem = r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id), pin: r.pin });
 $('#pdfBtn').onclick = () => {
   if (!report.items.length) { toast('Add at least one item to the report.'); return; }
   withBusy($('#pdfBtn'), 'Building…', async () => offerFile(await makePdf(), fileBase() + '.pdf'));
@@ -1941,7 +2194,7 @@ async function backup() {
   if (!records.length && !plans.length) { toast('There is nothing to back up yet.'); return; }
   toast('Preparing backup…');
   const out = [];
-  for (const r of records) out.push({ ...r, photos: await Promise.all(r.photos.map(async p => ({ id: p.id, w: p.w, h: p.h, data: await blobToDataURL(p.blob) }))) });
+  for (const r of records) out.push({ ...r, photos: await Promise.all(r.photos.map(async p => ({ ...p, blob: undefined, orig: p.orig ? await blobToDataURL(p.orig) : undefined, data: await blobToDataURL(p.blob) }))) });
   const json = JSON.stringify({ app: 'snag-recorder', version: 1, exportedAt: new Date().toISOString(), nextRef: await db.get('nextRef', 1), records: out, plans: await plansForBackup() });
   await offerFile(new Blob([json], { type: 'application/json' }), 'Top Snagger backup ' + todayISO() + '.json');
 }
@@ -1953,7 +2206,7 @@ async function restore(file) {
     let added = 0;
     for (const r of data.records) {
       if (byId(r.id)) continue;
-      const rec = { ...r, photos: await Promise.all(r.photos.map(async p => ({ id: p.id, w: p.w, h: p.h, blob: await (await fetch(p.data)).blob() }))) };
+      const rec = { ...r, photos: await Promise.all(r.photos.map(async p => ({ ...p, data: undefined, blob: await (await fetch(p.data)).blob(), orig: p.orig ? await (await fetch(p.orig)).blob() : undefined }))) };
       await db.put(rec); records.push(rec); added++;
     }
     const np = await restorePlans(data.plans);
@@ -1999,7 +2252,8 @@ async function loadExamples() {
 
 /* ---------------- back button ---------------- */
 window.addEventListener('popstate', () => {
-  if (!$('#editor').hidden && location.hash !== '#snag') { stopVoice(); saveCurrent().then(() => { cur = null; $('#editor').hidden = true; document.body.style.overflow = ''; renderList(); }); }
+  if (!$('#pinSheet').hidden && location.hash !== '#pin') closePinSheet(false);
+  if (!$('#editor').hidden && location.hash !== '#snag') { stopVoice(); (cur ? restampPhotos(cur) : Promise.resolve()).then(() => saveCurrent()).then(() => { cur = null; $('#editor').hidden = true; document.body.style.overflow = ''; renderList(); }); }
   if (!$('#report').hidden && location.hash !== '#report') { $('#report').hidden = true; document.body.style.overflow = ''; }
   if (!$('#settings').hidden && location.hash !== '#setup') { $('#settings').hidden = true; document.body.style.overflow = ''; }
   if (!homeMode && !$('#planView').hidden && !['#plan', '#snag'].includes(location.hash)) { $('#planView').hidden = true; plan = null; renderPlans(); }
@@ -2023,7 +2277,7 @@ async function start() {
   await db.set('nextRef', Math.max(0, ...records.map(r => r.ref || 0)) + 1);
   plans = await planDb.all();
   renderList();
-  if (['#snag', '#report', '#setup', '#plans', '#plan', '#list'].includes(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (['#pin', '#snag', '#report', '#setup', '#plans', '#plan', '#list'].includes(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   if (plans.length) await enterHome();
   if (inViewer()) { $('#unlockBtn').hidden = true; $('#hmUnlock').hidden = true; }
   else if (!plans.length) openUnlock();
