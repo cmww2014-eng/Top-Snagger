@@ -667,7 +667,7 @@ $('#selAllBtn').onclick = () => {
   if (vis.every(r => selected.has(r.id))) vis.forEach(r => selected.delete(r.id)); else vis.forEach(r => selected.add(r.id));
   updateSelBar(); renderList();
 };
-$('#newBtn').onclick = () => homeMode ? (backToLayout(), toast('Tap the room where the snag is.')) : plans.length ? startPick() : openEditor(null);
+$('#newBtn').onclick = () => homeMode ? (backToLayout(), toast('Tap the spot on the plan where the snag is.')) : plans.length ? startPick() : openEditor(null);
 
 /* menu */
 $('#menuBtn').onclick = e => { e.stopPropagation(); $('#menu').hidden = !$('#menu').hidden; };
@@ -1266,7 +1266,7 @@ async function addPlanFiles(files) {
   if (!added) return;
   const last = plans[plans.length - 1].id;
   if (!homeMode) await enterHome(); else fillFloors();
-  if (added === 1) { setFloor(last); toast('Layout added. Tap Pin photo, then tap a spot to tag a picture.'); }
+  if (added === 1) { setFloor(last); toast('Layout added. Tap a spot on it to raise a snag there.'); }
   else toast(`Added ${added} layouts. Pick a floor from the list at the top.`);
   closePlans(); if (location.hash === '#list') history.back();
 }
@@ -1382,7 +1382,6 @@ function zoomAt(nz, cx = innerWidth / 2, cy = innerHeight / 2) {
     }
     if (editing) return;
     const t = e.changedTouches[0], now = Date.now();
-    if (now - lastTap < 300) { e.preventDefault(); zoomAt(Math.min(MAXZOOM, zoom * 2), t.clientX, t.clientY); lastTap = 0; } else lastTap = now;
   });
   sc.addEventListener('touchcancel', () => { g = null; });
   // a drag never counts as tapping a room
@@ -1403,8 +1402,9 @@ function renderPlan() {
   $('#editRoomsBtn').textContent = editing ? 'Finish' : 'Edit rooms';
   $('#editRoomsBtn').classList.toggle('on', editing);
   $('#editRoomsBtn').hidden = picking && !editing && plan.rooms.length > 0;
-  $('#pinBtn').hidden = picking || editing; svg.classList.toggle('pinning', pinMode);
-  $('#planHint').textContent = pinMode ? 'Tap the spot on the drawing where the photo is. The camera opens next.' : !editing && !plan.rooms.length && !picking ? 'Tap Pin photo, then tap a spot to tag a picture there. Drag to move, pinch to zoom.' : !editing && plan.rooms.length && homeMode ? 'Tap a room name to raise a snag, or Pin photo to tag an exact spot. Drag to move, pinch to zoom.' : picking && !editing ? (plan.rooms.length ? 'Tap the room where the snag is.' : 'No rooms marked on this layout yet. Tap Edit rooms to mark them.') : editing
+  // no room tags or buttons: a tap anywhere on the plan marks where the snag is
+  $('#pinBtn').hidden = true; $('#editRoomsBtn').hidden = !editing; svg.classList.toggle('pinning', !editing);
+  $('#planHint').textContent = !editing ? 'Tap the spot where the snag is. Drag to move, pinch to zoom.' : pinMode ? 'Tap the spot on the drawing where the photo is. The camera opens next.' : !editing && !plan.rooms.length && !picking ? 'Tap Pin photo, then tap a spot to tag a picture there. Drag to move, pinch to zoom.' : !editing && plan.rooms.length && homeMode ? 'Tap a room name to raise a snag, or Pin photo to tag an exact spot. Drag to move, pinch to zoom.' : picking && !editing ? (plan.rooms.length ? 'Tap the room where the snag is.' : 'No rooms marked on this layout yet. Tap Edit rooms to mark them.') : editing
     ? 'Drag a box over each room to mark it. Tap a marked room to rename or remove it.'
     : plan.rooms.length ? (homeMode ? 'Tap a room to record a snag there.' : 'Tap a room to see its snags or record a new one.') : 'No rooms marked yet. Tap Edit rooms to mark them.';
   if (!editing) {
@@ -1413,7 +1413,7 @@ function renderPlan() {
     const f = 12 * u, ph = 24 * u, pad = 8 * u, dot = 7 * u;
     // biggest rooms get their button first; where buttons would overlap, a dot stands in until you zoom in
     const placed = [], out = [];
-    for (const r of [...plan.rooms].sort((a, b) => b.w * b.h - a.w * a.h)) {
+    for (const r of []) {
       const n = openCount(plan.id, r.id);
       const label = r.name + (n ? `  ${n}` : '');
       const w = label.length * f * 0.56 + pad * 2, cx = r.lx ?? r.x + r.w / 2, cy = r.ly ?? r.y + r.h / 2;
@@ -1427,7 +1427,8 @@ function renderPlan() {
         <text x="${cx}" y="${cy}" font-size="${f}">${esc(r.name)}${n ? `<tspan class="n" dx="${f * 0.5}">${n}</tspan>` : ''}</text></g>`);
     }
     // photo pins: a marker at the exact spot, numbered with the snag
-    const pr = 13 * u, pins = records.filter(r => r.planId === plan.id && r.pin).map(r => ({ x: r.pin.x, y: r.pin.y, id: r.id, n: String(r.ref % 1000), cls: r.status === 'closed' ? ' closed' : '' }));
+    const spot = r => { if (r.pin) return r.pin; const m = plan.rooms.find(x => x.id === r.roomId); return m && { x: m.lx ?? m.x + m.w / 2, y: m.ly ?? m.y + m.h / 2 }; };
+    const pr = 13 * u, pins = records.filter(r => r.planId === plan.id && spot(r)).map(r => ({ x: spot(r).x, y: spot(r).y, id: r.id, n: String(r.ref % 1000), cls: r.status === 'closed' ? ' closed' : '' }));
     if (pendingPin && pendingPin.planId === plan.id) pins.push({ x: pendingPin.x, y: pendingPin.y, id: '', n: '+', cls: ' pending' });
     const pinSvg = pins.map(q => `<g class="pin${q.cls}" data-pin="${q.id}"><path d="M${q.x} ${q.y} L${q.x - pr * 0.62} ${q.y - pr * 1.25} A${pr} ${pr} 0 1 1 ${q.x + pr * 0.62} ${q.y - pr * 1.25} Z"></path><text x="${q.x}" y="${q.y - pr * 1.95}" font-size="${pr * (q.n.length > 2 ? 0.8 : 1)}">${q.n}</text></g>`).join('');
     svg.innerHTML = out.reverse().join('') + pinSvg;
@@ -1463,9 +1464,12 @@ svg.addEventListener('pointerup', () => {
 });
 svg.addEventListener('pointercancel', () => { draft = null; renderPlan(); });
 svg.addEventListener('click', e => {
-  if (plan && pinMode) { placePin(e); return; }
   const pg = e.target.closest('.pin');
-  if (pg && plan && !editing) { const r = byId(pg.dataset.pin); if (r) openEditor(r); return; }
+  if (pg && plan && !editing && pg.dataset.pin) { const r = byId(pg.dataset.pin); if (r) openEditor(r); return; }
+  if (plan && !editing) {
+    if (picking) { const p = svgPoint(e), room = [...plan.rooms].sort((a, b) => a.w * a.h - b.w * b.h).find(r => inRoom(r, p.x, p.y)); finishPick({ planId: plan.id, roomId: room ? room.id : undefined, pin: { x: Math.round(p.x), y: Math.round(p.y) } }); return; }
+    placePin(e); return;
+  }
   const g = e.target.closest('.room'); if (!g || !plan) return;
   const room = plan.rooms.find(r => r.id === g.dataset.rid); if (!room) return;
   panelRoom = room.id; renderPlan();
@@ -1692,7 +1696,7 @@ async function addExampleLayout() {
   plans.push(p); await planDb.put(p);
   if (!homeMode) await enterHome(); else fillFloors();
   setFloor(p.id); closePlans(); if (location.hash === '#list') history.back();
-  toast('Example layout added. Tap Pin photo, then tap a spot on it.');
+  toast('Example layout added. Tap a spot on it to raise a snag there.');
 }
 ['#exampleBtn', '#hmExample', '#plansExample'].forEach(s => $(s).onclick = () => { $('#menu').hidden = true; $('#homeMenu').hidden = true; addExampleLayout(); });
 /* --- home: the layout is the main screen, with a floor dropdown --- */
