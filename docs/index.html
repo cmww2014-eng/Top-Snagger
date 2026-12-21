@@ -1281,7 +1281,7 @@ function renderPlans() {
     el.innerHTML = `<div class="empty" style="padding:24px 8px"><h2>No layouts yet</h2><p>Add a floor plan as a PDF, an image or a photo of the drawing. Then mark the rooms on it, and tap a room to record a snag there.</p></div>`;
     return;
   }
-  el.innerHTML = plans.map(p => `<button type="button" class="card plancard" data-pid="${p.id}">
+  el.innerHTML = sortedPlans().map(p => `<button type="button" class="card plancard" data-pid="${p.id}">
       <span class="thumb"><img src="${planURL(p)}" alt=""></span>
       <span class="body"><span class="loc">${esc(p.name)}</span>
       <span class="meta">${p.rooms.length} room${p.rooms.length === 1 ? '' : 's'} · ${openCount(p.id)} open snag${openCount(p.id) === 1 ? '' : 's'}</span></span></button>`).join('');
@@ -1703,8 +1703,14 @@ function defaultFloor() {
   const ps = plans.filter(p => !p.example).length ? plans.filter(p => !p.example) : plans;
   return (ps.find(p => /–[^–]*ground/i.test(p.name)) || ps.find(p => /ground/i.test(p.name)) || ps[0]).id;
 }
+// floors first (ground up), then the other drawings by name, the example last
+const FLOOR_ORDER = ['ground floor', '5m floor', 'first floor', 'second floor', 'third floor', 'fourth floor'];
+function sortedPlans() {
+  const k = p => p.example ? 2e3 : FLOOR_ORDER.includes(p.name.toLowerCase()) ? FLOOR_ORDER.indexOf(p.name.toLowerCase()) : 1e3;
+  return [...plans].sort((a, b) => k(a) - k(b) || a.name.localeCompare(b.name, 'en', { numeric: true }));
+}
 function fillFloors() {
-  $('#floorSel').innerHTML = plans.map(p => `<option value="${p.id}"${plan && plan.id === p.id ? ' selected' : ''}>${esc(shortPlan(p.name))}</option>`).join('');
+  $('#floorSel').innerHTML = sortedPlans().map(p => `<option value="${p.id}"${plan && plan.id === p.id ? ' selected' : ''}>${esc(shortPlan(p.name))}</option>`).join('');
 }
 function setFloor(id) {
   const p = planById(id); if (!p) return;
