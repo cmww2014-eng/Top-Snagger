@@ -237,7 +237,7 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
 .photo .x svg { width: 16px; height: 16px; }
 .photobtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .photobtns label { cursor: pointer; }
-.photobtns #edToPhone { grid-column: 1 / -1; }
+.photobtns #edToPhone, .photobtns #edPaste { grid-column: 1 / -1; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .saved { font-size: 13px; opacity: .75; white-space: nowrap; }
 .confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--defect-bg); color: var(--defect); border-radius: 12px; padding: 10px 12px; font-weight: 600; }
@@ -353,6 +353,7 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
         <div class="photobtns">
           <label class="btn dark" for="camInput"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H8l1.5-2h5L16 6h2.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg>Take photo</label>
           <label class="btn ghost" for="galInput"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>Add from gallery</label>
+          <button class="btn ghost" type="button" id="edPaste" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>Paste a snip</button>
           <button class="btn ghost" type="button" id="edToPhone" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Save to phone</button>
         </div>
         <input type="file" id="camInput" accept="image/*" capture="environment" class="visually-hidden">
@@ -751,18 +752,36 @@ async function processImage(file) {
     const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
     let w = img.naturalWidth, h = img.naturalHeight; const k = Math.min(1, 1600 / Math.max(w, h));
     w = Math.round(w * k); h = Math.round(h * k);
-    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
     const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
     return { id: uid(), blob, w, h };
   } finally { URL.revokeObjectURL(url); }
 }
 async function addFiles(files) {
   if (!files.length || !cur) return;
-  toast(files.length > 1 ? `Adding ${files.length} photos…` : 'Adding photo…');
+  toast(files.length > 1 ? `Adding ${files.length} pictures…` : 'Adding picture…');
   for (const f of files) { try { cur.photos.push(await processImage(f)); } catch { toast('One photo could not be read.'); } }
-  renderEdPhotos(); await saveCurrent(); toast(files.length > 1 ? `${files.length} photos added` : 'Photo added');
+  renderEdPhotos(); await saveCurrent(); toast(files.length > 1 ? `${files.length} pictures added` : 'Picture added');
 }
 ['#camInput', '#galInput'].forEach(s => $(s).addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); }));
+/* snips (screenshots) on a computer: Paste a snip button, Ctrl+V, or drag an image onto the snag */
+const editorOpen = () => cur && !$('#editor').hidden;
+const imagesIn = list => [...(list || [])].filter(f => f && f.type && f.type.startsWith('image/'));
+$('#edPaste').hidden = !(matchMedia('(pointer: fine)').matches || navigator.clipboard?.read);
+$('#edPaste').onclick = async () => {
+  try {
+    const items = await navigator.clipboard.read(), files = [];
+    for (const it of items) { const t = it.types.find(x => x.startsWith('image/')); if (t) files.push(new File([await it.getType(t)], 'snip.png', { type: t })); }
+    if (files.length) addFiles(files); else toast('There is no picture to paste. Take a snip first (Windows key + Shift + S), then try again.', 6000);
+  } catch { toast('Press Ctrl+V to paste your snip into this snag.', 5000); }
+};
+document.addEventListener('paste', e => {
+  if (!editorOpen()) return;
+  const files = imagesIn([...(e.clipboardData?.items || [])].map(i => i.kind === 'file' ? i.getAsFile() : null));
+  if (files.length) { e.preventDefault(); addFiles(files); }
+});
+document.addEventListener('dragover', e => { if (editorOpen() && [...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', e => { if (!editorOpen()) return; const files = imagesIn(e.dataTransfer?.files); if (files.length) { e.preventDefault(); addFiles(files); } });
 
 /* ---------------- voice ---------------- */
 let voice = null;         // {start(onPartial,onFinal,onEnd,onFail), stop()}
