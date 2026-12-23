@@ -590,9 +590,9 @@ const byId = id => records.find(r => r.id === id);
 
 /* ---------------- toast ---------------- */
 let toastT;
-function toast(msg) {
+function toast(msg, ms = 3200) {
   let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
-  t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3200);
+  t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms);
 }
 
 /* ---------------- list ---------------- */
@@ -1878,7 +1878,7 @@ async function restorePlans(list) {
   let n = 0;
   for (const p of list || []) {
     if (planById(p.id) || !p.data) continue;
-    const plan = { ...p, blob: await (await fetch(p.data)).blob() }; delete plan.data;
+    const plan = { ...p, blob: dataURLToBlob(p.data) }; delete plan.data;
     plans.push(plan); await planDb.put(plan); n++;
   }
   return n;
@@ -2208,20 +2208,34 @@ async function backup() {
 }
 async function restore(file) {
   toast('Loading ' + file.name + '…');
-  try {
-    const data = JSON.parse(await file.text());
-    if (data.app !== 'snag-recorder' || !Array.isArray(data.records)) throw 0;
-    let added = 0;
-    for (const r of data.records) {
-      if (byId(r.id)) continue;
-      const rec = { ...r, photos: await Promise.all(r.photos.map(async p => ({ ...p, data: undefined, blob: await (await fetch(p.data)).blob(), orig: p.orig ? await (await fetch(p.orig)).blob() : undefined }))) };
+  let data;
+  try { data = JSON.parse(await file.text()); }
+  catch { toast(file.size < 50 ? 'That file is empty. Make the backup again and copy it across.' : 'That file could not be read. It may have been cut short when it was copied. Try copying it again, or use OneDrive or a cable.', 9000); return; }
+  if (!data || data.app !== 'snag-recorder' || !Array.isArray(data.records)) { toast('That file is not a Top Snagger backup.'); return; }
+  let added = 0, badPhotos = 0, failed = 0, np = 0;
+  const blobOf = u => typeof u === 'string' && u.startsWith('data:') ? dataURLToBlob(u) : undefined;
+  for (const r of data.records) {
+    if (!r || !r.id || byId(r.id)) continue;
+    try {
+      const photos = [];
+      for (const p of r.photos || []) {
+        try {
+          const blob = await blobOf(p.data), orig = await blobOf(p.orig);
+          if (!blob && !orig) { badPhotos++; continue; }
+          photos.push({ ...p, data: undefined, blob: blob || orig, orig });
+        } catch { badPhotos++; }
+      }
+      const rec = { ...r, photos };
       await db.put(rec); records.push(rec); added++;
-    }
-    const np = await restorePlans(data.plans);
-    const next = Math.max(await db.get('nextRef', 1), data.nextRef || 1, ...records.map(r => r.ref + 1));
-    await db.set('nextRef', next);
-    renderList(); refreshPlanViews(); toast(added || np ? `Restored ${added} snag${added === 1 ? '' : 's'}${np ? ` and ${np} layout${np === 1 ? '' : 's'}` : ''}` : 'Those snags are already on this device.');
-  } catch { toast('That file is not a Top Snagger backup.'); }
+    } catch (e) { failed++; console.warn('restore: snag', r.ref, e); }
+  }
+  try { np = await restorePlans((data.plans || []).filter(p => p && p.id && typeof p.data === 'string')); }
+  catch (e) { console.warn('restore: layouts', e); }
+  const next = Math.max(await db.get('nextRef', 1), data.nextRef || 1, ...records.map(r => (r.ref || 0) + 1));
+  await db.set('nextRef', next);
+  renderList(); refreshPlanViews();
+  const msg = added || np ? `Restored ${added} snag${added === 1 ? '' : 's'}${np ? ` and ${np} layout${np === 1 ? '' : 's'}` : ''}.` : data.records.length ? 'Those snags are already on this device.' : 'That backup has no snags in it.';
+  toast(msg + (badPhotos ? ` ${badPhotos} photo${badPhotos === 1 ? ' was' : 's were'} damaged and left out.` : '') + (failed ? ` ${failed} snag${failed === 1 ? '' : 's'} could not be saved (the computer may be short of space).` : ''), 9000);
 }
 
 /* ---------------- examples ---------------- */
