@@ -1193,7 +1193,7 @@ $('#setBack').onclick = closeSettings;
 
 /* ---------------- building layouts (plans with clickable rooms) ---------------- */
 // contractors offered in the snag form; names typed under "Other" are remembered on this device
-const CONTRACTORS = ['AFRY', 'M&S', 'Curtis Moore', 'March', 'JCI', 'Careys', 'JBD'];
+const CONTRACTORS = ['AFRY', 'M&S', 'Curtis Moore', 'March', 'JCI', 'Careys', 'JBD', 'Firetec'];
 let savedContractors = [];
 const contractorList = extra => [...new Set([...CONTRACTORS, ...savedContractors, ...records.map(r => r.contractor).filter(Boolean), ...(extra ? [extra] : [])])];
 async function rememberContractor(n) { if (contractorList().includes(n)) return; savedContractors.push(n); await db.set('contractors', savedContractors); }
