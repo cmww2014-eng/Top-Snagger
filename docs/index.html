@@ -243,6 +243,9 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
 .photo .x { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; display: grid; place-items: center; }
 .photo .x svg { width: 16px; height: 16px; }
 .photo img { cursor: zoom-in; }
+.locsnip { margin: -4px 0 16px; }
+.locsnip img { display: block; width: 100%; max-width: 520px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; border: 1px solid var(--line, #d0d7de); background: #fff; cursor: zoom-in; }
+.locsnip figcaption { font-size: 13px; color: var(--muted, #5b6b7a); margin-top: 4px; }
 #lightbox[hidden] { display: none; }
 #lightbox { position: fixed; inset: 0; z-index: 90; background: #000; display: flex; flex-direction: column; }
 #lightbox .lb-stage { flex: 1; overflow: auto; display: grid; place-items: center; touch-action: pan-x pan-y; }
@@ -367,6 +370,7 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
         <label for="f-location">Location</label>
         <textarea id="f-location" data-k="location" rows="2" placeholder="Room or area. Optional, add it any time"></textarea>
       </div>
+      <figure class="locsnip" id="edSnip" hidden><img alt="Where this snag is on the layout"><figcaption></figcaption></figure>
       <div class="roomchip" id="edRoom" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.3-7-12a7 7 0 0 1 14 0c0 5.7-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg><span id="edRoomName"></span><button type="button" id="edRoomClear">Remove</button></div>
       <div class="field">
         <span class="label">Photos</span>
@@ -1896,7 +1900,59 @@ function refreshPlanViews() {
 }
 
 /* --- room on the snag editor --- */
+// a close-up of the layout around the snag's pin (or its room), for the snag form and the reports
+const snipCache = new Map();
+function snipSpot(r) {
+  const p = planById(r.planId); if (!p || !p.blob) return null;
+  if (r.pin) return { p, x: r.pin.x, y: r.pin.y };
+  const room = p.rooms.find(x => x.id === r.roomId);
+  return room ? { p, x: room.lx ?? room.x + room.w / 2, y: room.ly ?? room.y + room.h / 2, room } : null;
+}
+async function locationSnip(r) {
+  const s = snipSpot(r); if (!s) return null;
+  const key = [s.p.id, Math.round(s.x), Math.round(s.y), r.ref].join('|');
+  if (snipCache.has(key)) return snipCache.get(key);
+  const job = (async () => {
+    const img = await loadImg(planURL(s.p));
+    const OW = 800, OH = 600;
+    let vw = Math.min(s.p.w, Math.max(900, Math.round(Math.max(s.p.w, s.p.h) * 0.2))), vh = Math.round(vw * OH / OW);
+    if (vh > s.p.h) { vh = s.p.h; vw = Math.round(vh * OW / OH); }
+    const sx = Math.max(0, Math.min(s.p.w - vw, s.x - vw / 2)), sy = Math.max(0, Math.min(s.p.h - vh, s.y - vh / 2));
+    const c = document.createElement('canvas'); c.width = OW; c.height = OH; const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, OW, OH);
+    const ix = img.naturalWidth / s.p.w, k = OW / vw;
+    g.drawImage(img, sx * ix, sy * ix, vw * ix, vh * ix, 0, 0, OW, OH);
+    const x = (s.x - sx) * k, y = (s.y - sy) * k;
+    if (s.room && s.room.pts) {
+      g.beginPath(); s.room.pts.split(' ').forEach((q, i) => { const [qx, qy] = q.split(',').map(Number); g[i ? 'lineTo' : 'moveTo']((qx - sx) * k, (qy - sy) * k); });
+      g.closePath(); g.fillStyle = 'rgba(217,45,32,0.12)'; g.fill(); g.strokeStyle = '#d92d20'; g.lineWidth = 3; g.stroke();
+    }
+    g.beginPath(); g.arc(x, y, 34, 0, Math.PI * 2); g.strokeStyle = 'rgba(217,45,32,0.9)'; g.lineWidth = 5; g.stroke();
+    g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fillStyle = '#d92d20'; g.fill();
+    const t = refStr(r.ref || 0); g.font = '700 24px Arial, sans-serif'; g.textBaseline = 'middle';
+    const tw = g.measureText(t).width, lx = Math.min(OW - tw - 20, x + 40), ly = Math.max(18, y - 40);
+    g.fillStyle = '#d92d20'; g.fillRect(lx, ly - 16, tw + 16, 32); g.fillStyle = '#fff'; g.fillText(t, lx + 8, ly);
+    g.font = '600 18px Arial, sans-serif'; const name = shortPlan(s.p.name), nw = g.measureText(name).width;
+    g.fillStyle = 'rgba(22,33,44,0.85)'; g.fillRect(0, OH - 32, nw + 20, 32); g.fillStyle = '#fff'; g.fillText(name, 10, OH - 16);
+    g.strokeStyle = '#16212c'; g.lineWidth = 2; g.strokeRect(1, 1, OW - 2, OH - 2);
+    const blob = await canvasToBlob(c, 0.85);
+    return { id: 'loc-' + r.id, blob, w: OW, h: OH, url: URL.createObjectURL(blob), snip: true };
+  })().catch(() => null);
+  snipCache.set(key, job); return job;
+}
+async function renderEdSnip() {
+  const f = $('#edSnip'), r = cur; if (!r) return;
+  const s = r.planId && await locationSnip(r);
+  if (r !== cur) return;
+  f.hidden = !s; if (!s) return;
+  f.querySelector('img').src = s.url;
+  f.querySelector('figcaption').textContent = 'Where it is on ' + shortPlan(planById(r.planId).name) + '. Tap to enlarge.';
+}
+$('#edSnip').addEventListener('click', () => { const u = $('#edSnip img').src; if (u) openLightbox([u], 0); });
+// pictures for a report item: the layout close-up first, then the photos
+const reportPics = async it => { const r = byId(it.id), s = r && await locationSnip(r); return [...(s ? [s] : []), ...itemPhotos(it)]; };
 function renderEdRoom() {
+  renderEdSnip();
   const w = $('#edRoom');
   if (true) { w.hidden = true; return; }  // the location field shows the room
   w.hidden = false;
@@ -2103,7 +2159,7 @@ async function makeDocx() {
     children.push(new D.Paragraph({ heading: D.HeadingLevel.HEADING_2, keepNext: true, spacing: { before: 320, after: 100 },
       children: [new D.TextRun(refStr(it.ref) + '   '), new D.TextRun({ text: it.location || 'Location not recorded' })] }));
     children.push(kv([['Contractor', it.contractor], ['Status', STATUS[it.status]], ['Description', it.description]]));
-    const ph = itemPhotos(it);
+    const ph = await reportPics(it);
     if (ph.length) {
       const imgs = [];
       for (const p of ph) {
@@ -2163,7 +2219,7 @@ $('#shareBtn').onclick = () => {
   });
 };
 $('#printBtn').onclick = async () => {
-  const figs = await reportFigures();
+  const figs = await reportFigures(), pics = await Promise.all(report.items.map(reportPics));
   const dateTxt = report.date ? new Date(report.date + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   const t = s => esc(s).replace(/\n/g, '<br>');
   $('#printArea').innerHTML = `<h1>${esc(report.title)}</h1>
@@ -2173,9 +2229,9 @@ $('#printBtn').onclick = async () => {
     <h2>Schedule of items</h2><table><tr><th>Ref</th><th>Location</th><th>Contractor</th><th>Description</th><th>Status</th></tr>
     ${report.items.map(it => `<tr><td>${refStr(it.ref)}</td><td>${t(it.location)}</td><td>${t(it.contractor)}</td><td>${t(it.description)}</td><td>${STATUS[it.status]}</td></tr>`).join('')}</table>
     ${figs.map(f => `<div class="item"><h2>Layout: ${esc(f.name)}</h2><img src="${f.url}" alt="" style="width:100%;max-height:none;border:1px solid #ccc"></div>`).join('')}
-    ${report.items.map(it => `<div class="item"><h2>${refStr(it.ref)} &nbsp; ${t(it.location)}</h2>
+    ${report.items.map((it, n) => `<div class="item"><h2>${refStr(it.ref)} &nbsp; ${t(it.location)}</h2>
       <table><tr><th style="width:25%">Contractor</th><td>${t(it.contractor)}</td></tr><tr><th>Status</th><td>${STATUS[it.status]}</td></tr><tr><th>Description</th><td>${t(it.description)}</td></tr></table>
-      <div class="pics">${itemPhotos(it).map(p => `<img src="${photoURL(p)}" alt="">`).join('')}</div></div>`).join('')}`;
+      <div class="pics">${pics[n].map(p => `<img src="${p.snip ? p.url : photoURL(p)}" alt="">`).join('')}</div></div>`).join('')}`;
   setTimeout(() => window.print(), 300);
 };
 
@@ -2235,7 +2291,7 @@ async function makePdf() {
       body: [['Contractor', it.contractor || '–'], ['Status', STATUS[it.status]], ['Description', it.description || '–']]
     });
     y = doc.lastAutoTable.finalY + 3;
-    const ph = itemPhotos(it);
+    const ph = await reportPics(it);
     for (let i = 0; i < ph.length; i += 2) {
       const pair = ph.slice(i, i + 2); const colW = (CW - 4) / 2;
       const hs = pair.map(p => Math.min(70, colW * p.h / p.w)); const rowH = Math.max(...hs);
