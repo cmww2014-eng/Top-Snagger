@@ -239,6 +239,15 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
 .locsnip { margin: -4px 0 16px; }
 .locsnip img { display: block; width: 100%; max-width: 520px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; border: 1px solid var(--line, #d0d7de); background: #fff; cursor: zoom-in; }
 .locsnip figcaption { font-size: 13px; color: var(--muted, #5b6b7a); margin-top: 4px; }
+.repfilter { display: grid; gap: 10px; margin-bottom: 8px; }
+.repfilter .grp { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.repfilter .grp > b { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #5b6b7a); width: 100%; }
+.repfilter label.tick { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; border: 1px solid #c9d2da; background: #fff; cursor: pointer; font-size: 15px; user-select: none; }
+.repfilter label.tick input { width: 18px; height: 18px; margin: 0; accent-color: #16212c; }
+.repfilter label.tick:has(input:checked) { border-color: #16212c; background: #eef1f4; font-weight: 600; }
+.repfilter .lnk { border: 0; background: none; color: #1d6fd1; font-size: 14px; padding: 6px 4px; cursor: pointer; text-decoration: underline; }
+.rep-item .ro { display: grid; gap: 4px; font-size: 15px; margin: 6px 0 8px; }
+.rep-item .ro .k { color: var(--muted, #5b6b7a); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
 #lightbox[hidden], #placer[hidden] { display: none !important; }
 #lightbox { position: fixed; inset: 0; z-index: 90; background: #000; display: flex; flex-direction: column; }
 #lightbox .lb-stage { flex: 1; overflow: auto; display: grid; place-items: center; touch-action: pan-x pan-y; }
@@ -434,7 +443,9 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
         <div class="field"><label for="r-date">Inspection date</label><input type="date" id="r-date" data-r="date"></div>
         <div class="field full"><label for="r-notes">Notes for the reader</label><textarea id="r-notes" data-r="notes" rows="3" placeholder="e.g. Items to be completed by 28 Nov. Please confirm close-out with photos."></textarea></div>
       </div>
-      <p class="hint" style="margin:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Changes here only affect this report. Your saved snags stay as they are. The Word file stays fully editable after you download it.</span></p>
+      <p class="hint" style="margin:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Tick the contractors and statuses to include. Each snag goes out with all its pictures and a close-up of where it is on the layout. To change a snag, edit it in the snag list.</span></p>
+      <h2 class="section-title">Show snags for</h2>
+      <div id="repFilter" class="repfilter"></div>
       <h2 class="section-title">Items <small class="num" id="repCount"></small></h2>
       <div class="list" id="repItems" style="padding-block:0"></div>
     </div>
@@ -2154,11 +2165,13 @@ async function buildReport() {
     date: todayISO(), notes: '',
     items: chosen.map(r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', contractor: r.contractor || '', contractor2: r.contractor2 || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id), pin: r.pin }))
   };
+  report.all = report.items;
+  report.filter = { contractors: new Set([...report.all.flatMap(repKeys), ...(report.all.some(it => !repKeys(it).length) ? [''] : [])]), status: new Set(Object.keys(STATUS)) };
   openReport();
 }
 function openReport() {
   $$('#report [data-r]').forEach(el => el.value = report[el.dataset.r] || '');
-  renderRepItems();
+  renderRepFilter(); applyRepFilter();
   $('#report').hidden = false; $('#report').scrollTop = 0; document.body.style.overflow = 'hidden';
   if (location.hash !== '#report') history.pushState(null, '', '#report');
 }
@@ -2173,45 +2186,59 @@ $$('#report [data-r]').forEach(el => el.addEventListener('input', () => {
   if (el.dataset.r === 'client' || el.dataset.r === 'preparedBy') db.set('reportDefaults', { client: report.client, preparedBy: report.preparedBy });
 }));
 const itemPhotos = it => { const r = byId(it.id); return r ? it.photoIds.map(pid => r.photos.find(p => p.id === pid)).filter(Boolean) : []; };
+// report items are shown read-only: edit snags in the snag form, choose which ones with the ticks above
+const repKeys = it => [it.contractor, it.contractor2].filter(Boolean);
+function renderRepFilter() {
+  const f = report.filter, all = report.all;
+  const names = [...new Set(all.flatMap(repKeys))].sort((a, b) => a.localeCompare(b));
+  const none = all.some(it => !repKeys(it).length);
+  const n = (test) => all.filter(test).length;
+  const tick = (grp, v, label, count) => `<label class="tick"><input type="checkbox" data-grp="${grp}" value="${esc(v)}"${f[grp].has(v) ? ' checked' : ''}>${esc(label)} <span class="num" style="opacity:.6">${count}</span></label>`;
+  $('#repFilter').innerHTML = `
+    <div class="grp"><b>Contractor</b>${names.map(c => tick('contractors', c, c, n(it => repKeys(it).includes(c)))).join('')}${none ? tick('contractors', '', 'No contractor', n(it => !repKeys(it).length)) : ''}
+      <button type="button" class="lnk" data-all="contractors">All</button><button type="button" class="lnk" data-none="contractors">None</button></div>
+    <div class="grp"><b>Status</b>${Object.entries(STATUS).map(([k, v]) => tick('status', k, v, n(it => it.status === k))).join('')}</div>`;
+}
+function applyRepFilter() {
+  const f = report.filter;
+  report.items = report.all.filter(it => f.status.has(it.status) && (repKeys(it).length ? repKeys(it).some(k => f.contractors.has(k)) : f.contractors.has('')));
+  renderRepItems();
+}
+$('#repFilter').addEventListener('change', e => {
+  const cb = e.target.closest('input[data-grp]'); if (!cb) return;
+  const set = report.filter[cb.dataset.grp]; cb.checked ? set.add(cb.value) : set.delete(cb.value);
+  applyRepFilter();
+});
+$('#repFilter').addEventListener('click', e => {
+  const b = e.target.closest('[data-all],[data-none]'); if (!b) return;
+  const keys = [...new Set(report.all.flatMap(repKeys))]; if (report.all.some(it => !repKeys(it).length)) keys.push('');
+  report.filter.contractors = new Set(b.dataset.all ? keys : []);
+  renderRepFilter(); applyRepFilter();
+});
+let repRender = 0;
 function renderRepItems() {
+  const run = ++repRender;
   $('#repCount').textContent = report.items.length + (report.items.length === 1 ? ' item' : ' items');
   $('#repItems').innerHTML = report.items.map((it, i) => `
     <article class="rep-item" data-i="${i}">
-      <header><span class="ref num">${refStr(it.ref)}</span>
-        <span class="grow"></span>
-        <span class="tools">
-          <button type="button" data-act="up" aria-label="Move up" ${i ? '' : 'disabled'}>${ICON.up}</button>
-          <button type="button" data-act="down" aria-label="Move down" ${i < report.items.length - 1 ? '' : 'disabled'}>${ICON.down}</button>
-          <button type="button" data-act="remove" aria-label="Remove from report">${ICON.x}</button>
-        </span></header>
-      <div class="field"><label for="ri-loc-${i}">Location</label><textarea id="ri-loc-${i}" data-f="location" rows="2">${esc(it.location)}</textarea></div>
-      <div class="field"><label for="ri-work-${i}">Contractor</label><select id="ri-work-${i}" data-f="contractor"><option value="">None</option>${contractorList(it.contractor).map(w => `<option${it.contractor === w ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select></div>
-      <div class="field"><label for="ri-work2-${i}">Second contractor</label><select id="ri-work2-${i}" data-f="contractor2"><option value="">None</option>${contractorList(it.contractor2).map(w => `<option${it.contractor2 === w ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select></div>
-      <div class="field"><label for="ri-desc-${i}">Description</label><textarea id="ri-desc-${i}" data-f="description" rows="3">${esc(it.description)}</textarea></div>
-      <div class="seg two" role="group" aria-label="Status">${Object.entries(STATUS).map(([k, v]) => `<button type="button" data-set="status" data-v="${k}" aria-pressed="${it.status === k}">${v}</button>`).join('')}</div>
-      ${itemPhotos(it).length ? `<div class="photos">${itemPhotos(it).map(p => `<div class="photo"><img src="${photoURL(p)}" alt=""><button class="x" type="button" data-pid="${p.id}" aria-label="Leave this photo out of the report">${ICON.x}</button></div>`).join('')}</div>` : ''}
-    </article>`).join('') || `<div class="empty" style="padding:24px"><p>No items left in this report. Go back and select some snags.</p></div>`;
+      <header><span class="ref num">${refStr(it.ref)}</span><span class="pill ${it.status}">${STATUS[it.status]}</span><span class="grow"></span></header>
+      <div class="ro">
+        <div><span class="k">Location</span><br>${esc(it.location || '–')}</div>
+        <div><span class="k">Contractor</span><br>${esc(contractorsOf(it) || '–')}</div>
+        <div><span class="k">Description</span><br>${esc(it.description || '–')}</div>
+      </div>
+      <div class="photos" data-pics="${i}">${itemPhotos(it).map(p => `<div class="photo"><img src="${photoURL(p)}" alt=""></div>`).join('')}</div>
+    </article>`).join('') || `<div class="empty" style="padding:24px"><p>No snags match these ticks. Tick more contractors or statuses above.</p></div>`;
+  // the layout close-up goes first, once it is drawn
+  report.items.forEach(async (it, i) => {
+    const r = byId(it.id), s = r && await locationSnip(r); if (!s || run !== repRender) return;
+    const box = $(`[data-pics="${i}"]`); if (box) box.insertAdjacentHTML('afterbegin', `<div class="photo"><img src="${s.url}" alt="Where it is on the layout"></div>`);
+  });
 }
-$('#repItems').addEventListener('change', e => { const el = e.target.closest('select[data-f]'); if (el) report.items[+el.closest('.rep-item').dataset.i][el.dataset.f] = el.value; });
-$('#repItems').addEventListener('input', e => {
-  const el = e.target.closest('[data-f]'); if (!el) return;
-  report.items[+el.closest('.rep-item').dataset.i][el.dataset.f] = el.value;
-});
 $('#repItems').addEventListener('click', e => {
   const art = e.target.closest('.rep-item'); if (!art) return;
-  const i = +art.dataset.i, it = report.items[i];
   const im = e.target.closest('.photo img');
-  if (im) { const ims = [...art.querySelectorAll('.photo img')]; openLightbox(ims.map(x => x.src), ims.indexOf(im)); return; }
-  const seg = e.target.closest('[data-set]');
-  if (seg) { it[seg.dataset.set] = seg.dataset.v; $$(`[data-set="${seg.dataset.set}"]`, art).forEach(b => b.setAttribute('aria-pressed', b === seg)); return; }
-  const x = e.target.closest('.x');
-  if (x) { it.photoIds = it.photoIds.filter(p => p !== x.dataset.pid); renderRepItems(); return; }
-  const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'up' && i > 0) [report.items[i - 1], report.items[i]] = [report.items[i], report.items[i - 1]];
-  else if (act === 'down' && i < report.items.length - 1) [report.items[i + 1], report.items[i]] = [report.items[i], report.items[i + 1]];
-  else if (act === 'remove') report.items.splice(i, 1);
-  else return;
-  renderRepItems();
+  if (im) { const ims = [...art.querySelectorAll('.photo img')]; openLightbox(ims.map(x => x.src), ims.indexOf(im)); }
 });
 
 /* ---------------- Word export ---------------- */
@@ -2317,11 +2344,11 @@ async function withBusy(btn, label, fn) {
   try { await fn(); } catch (e) { toast(e?.message || 'Something went wrong.'); } finally { btn.disabled = false; btn.innerHTML = old; }
 }
 $('#docxBtn').onclick = () => {
-  if (!report.items.length) { toast('Add at least one item to the report.'); return; }
+  if (!report.items.length) { toast('No snags match the ticks. Tick more contractors or statuses.'); return; }
   withBusy($('#docxBtn'), 'Building…', async () => offerFile(await makeDocx(), fileBase() + '.docx'));
 };
 $('#shareBtn').onclick = () => {
-  if (!report.items.length) { toast('Add at least one item to the report.'); return; }
+  if (!report.items.length) { toast('No snags match the ticks. Tick more contractors or statuses.'); return; }
   withBusy($('#shareBtn'), 'Preparing…', async () => {
     const file = new File([await makeDocx()], fileBase() + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
     try { await navigator.share({ files: [file], title: report.title }); } catch (e) { if (e?.name !== 'AbortError') throw new Error('Sharing failed. Use Word (.docx) to save the file instead.'); }
@@ -2348,7 +2375,8 @@ $('#printBtn').onclick = async () => {
 const LIB = {
   jspdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
   autotable: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js',
-  xlsx: 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
+  xlsx: 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
+  jszip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
 };
 const libLoads = {};
 const needLib = (...names) => Promise.all(names.map(n => libLoads[n] ??= loadScript(LIB[n]).catch(e => { delete libLoads[n]; throw new Error('Could not load the export tools. Check your signal and try again.'); })));
@@ -2427,25 +2455,61 @@ function xlsxRow(it, rec) {
   return [refStr(it.ref), STATUS[it.status], contractorsOf(it), p ? p.name : '', it.room ? it.room.split(' · ')[0] : '', it.location || '',
     it.description || '', rec ? new Date(rec.createdAt) : '', (it.photoIds || []).length];
 }
-async function makeXlsx(items) {
+async function makeXlsx(items, withPictures) {
   await needLib('xlsx');
   const X = window.XLSX;
-  const rows = [XLSX_HEAD, ...items.map(it => xlsxRow(it, byId(it.id)))];
+  // pictures for each row: the layout close-up, then the photos (report export only)
+  const pics = withPictures ? await Promise.all(items.map(reportPics)) : [];
+  const maxPics = Math.max(0, ...pics.map(p => p.length));
+  const head = maxPics ? [...XLSX_HEAD, 'Pictures'] : XLSX_HEAD;
+  const rows = [head, ...items.map(it => xlsxRow(it, byId(it.id)))];
   const ws = X.utils.aoa_to_sheet(rows, { cellDates: true, dateNF: 'dd/mm/yyyy hh:mm' });
   ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length - 1, c: XLSX_HEAD.length - 1 } }) };
-  ws['!cols'] = [8, 9, 20, 34, 24, 34, 70, 16, 8].map(w => ({ wch: w }));
+  const PW = 200, PH = 150, COLW = 30;  // picture box in pixels; column width in characters (about 215 px)
+  ws['!cols'] = [8, 9, 20, 34, 24, 34, 70, 16, 8, ...Array(maxPics).fill(COLW)].map(w => ({ wch: w }));
+  if (maxPics) ws['!rows'] = rows.map((_, i) => i && pics[i - 1].length ? { hpx: PH + 12 } : {});
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Snags');
   const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
-  return new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if (!maxPics) return new Blob([out], { type });
+  // SheetJS cannot place pictures, so they are added to the workbook's files directly
+  await needLib('jszip');
+  const zip = await window.JSZip.loadAsync(out);
+  const E = 9525, anchors = [], rels = [];
+  let n = 0;
+  for (const [ri, list] of pics.entries()) for (const [ci, p] of list.entries()) {
+    n++; const png = /png/i.test(p.blob.type), ext = png ? 'png' : 'jpeg';
+    zip.file(`xl/media/image${n}.${ext}`, await p.blob.arrayBuffer());
+    rels.push(`<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${n}.${ext}"/>`);
+    const k = Math.min(PW / (p.w || PW), PH / (p.h || PH)), w = Math.round((p.w || PW) * k), h = Math.round((p.h || PH) * k);
+    anchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${XLSX_HEAD.length + ci}</xdr:col><xdr:colOff>${6 * E}</xdr:colOff><xdr:row>${ri + 1}</xdr:row><xdr:rowOff>${6 * E}</xdr:rowOff></xdr:from><xdr:ext cx="${w * E}" cy="${h * E}"/>`
+      + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${n + 1}" name="Picture ${n}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`
+      + `<xdr:blipFill><a:blip r:embed="rId${n}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
+      + `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w * E}" cy="${h * E}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`);
+  }
+  zip.file('xl/drawings/drawing1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${anchors.join('')}</xdr:wsDr>`);
+  zip.file('xl/drawings/_rels/drawing1.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`);
+  const relPath = 'xl/worksheets/_rels/sheet1.xml.rels', drRel = '<Relationship Id="rIdPics" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>';
+  const oldRels = zip.file(relPath) ? await zip.file(relPath).async('string') : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+  zip.file(relPath, oldRels.replace('</Relationships>', drRel + '</Relationships>'));
+  let sheet = await zip.file('xl/worksheets/sheet1.xml').async('string');
+  if (!/xmlns:r=/.test(sheet)) sheet = sheet.replace('<worksheet ', '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ');
+  sheet = /<(legacyDrawing|tableParts|extLst)\b/.test(sheet) ? sheet.replace(/<(legacyDrawing|tableParts|extLst)\b/, '<drawing r:id="rIdPics"/><$1') : sheet.replace('</worksheet>', '<drawing r:id="rIdPics"/></worksheet>');
+  zip.file('xl/worksheets/sheet1.xml', sheet);
+  let ct = await zip.file('[Content_Types].xml').async('string');
+  for (const [e, t] of [['jpeg', 'image/jpeg'], ['png', 'image/png']]) if (!ct.includes(`Extension="${e}"`)) ct = ct.replace('<Override', `<Default Extension="${e}" ContentType="${t}"/><Override`);
+  ct = ct.replace('</Types>', '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>');
+  zip.file('[Content_Types].xml', ct);
+  return new Blob([await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' })], { type });
 }
 const recItem = r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', contractor: r.contractor || '', contractor2: r.contractor2 || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id), pin: r.pin });
 $('#pdfBtn').onclick = () => {
-  if (!report.items.length) { toast('Add at least one item to the report.'); return; }
+  if (!report.items.length) { toast('No snags match the ticks. Tick more contractors or statuses.'); return; }
   withBusy($('#pdfBtn'), 'Building…', async () => offerFile(await makePdf(), fileBase() + '.pdf'));
 };
 $('#xlsxBtn').onclick = () => {
-  if (!report.items.length) { toast('Add at least one item to the report.'); return; }
-  withBusy($('#xlsxBtn'), 'Building…', async () => offerFile(await makeXlsx(report.items), fileBase() + '.xlsx'));
+  if (!report.items.length) { toast('No snags match the ticks. Tick more contractors or statuses.'); return; }
+  withBusy($('#xlsxBtn'), 'Building…', async () => offerFile(await makeXlsx(report.items, true), fileBase() + '.xlsx'));
 };
 $('#xlsxAllBtn').onclick = async () => {
   $('#menu').hidden = true;
