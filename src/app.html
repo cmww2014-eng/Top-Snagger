@@ -383,6 +383,11 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
         <select id="f-work"></select>
         <input type="text" id="f-workOther" hidden placeholder="Type the contractor's name" autocomplete="off" style="margin-top:8px">
       </div>
+      <div class="field">
+        <label for="f-work2">Second contractor <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span></label>
+        <select id="f-work2"></select>
+        <input type="text" id="f-work2Other" hidden placeholder="Type the contractor's name" autocomplete="off" style="margin-top:8px">
+      </div>
 
       <div class="field">
         <label for="f-raw">Describe the snag</label>
@@ -618,7 +623,7 @@ function toast(msg, ms = 3200) {
 function matches(r) {
   if (filter !== 'all' && r.status !== filter) return false;
   if (!query) return true;
-  const hay = [refStr(r.ref), roomLabel(r), r.contractor, r.location, r.element, r.description, r.action, r.trade, r.site, r.raw, CAT[r.category]].join(' ').toLowerCase();
+  const hay = [refStr(r.ref), roomLabel(r), r.contractor, r.contractor2, r.location, r.element, r.description, r.action, r.trade, r.site, r.raw, CAT[r.category]].join(' ').toLowerCase();
   return query.toLowerCase().split(/\s+/).every(w => hay.includes(w));
 }
 function renderList() {
@@ -643,7 +648,7 @@ function renderList() {
         ${r.photos.length > 1 ? `<span class="count num">${r.photos.length}</span>` : ''}
         ${selectMode ? `<span class="tick">${ICON.tick}</span>` : ''}</span>
       <span class="body">
-        <span class="row1"><span class="ref num">${refStr(r.ref)}</span><span class="pill ${r.status}">${STATUS[r.status]}</span>${r.contractor ? `<span class="pill room">${esc(r.contractor)}</span>` : ''}${r.example ? '<span class="pill example">Example</span>' : ''}</span>
+        <span class="row1"><span class="ref num">${refStr(r.ref)}</span><span class="pill ${r.status}">${STATUS[r.status]}</span>${contractorsOf(r) ? `<span class="pill room">${esc(contractorsOf(r))}</span>` : ''}${r.example ? '<span class="pill example">Example</span>' : ''}</span>
         <span class="loc">${esc(r.location) || (r.raw ? esc(r.raw.slice(0, 60)) : '<i style="opacity:.6">No details yet</i>')}</span>
         ${r.description ? `<span class="desc">${esc(r.description)}</span>` : ''}
         <span class="meta">${fmtDateTime(r.createdAt)}</span>
@@ -688,7 +693,7 @@ $('#restoreInput').onchange = e => { $('#menu').hidden = true; const f = e.targe
 
 /* ---------------- editor ---------------- */
 let saveT = null;
-const isBlank = r => !r.photos.length && !r.contractor && !r.raw && !r.location && !r.description && !r.action && !r.trade && !r.element;
+const isBlank = r => !r.photos.length && !r.contractor && !r.contractor2 && !r.raw && !r.location && !r.description && !r.action && !r.trade && !r.element;
 async function openEditor(r, ctx) {
   stopVoice();
   curIsNew = !r;
@@ -1237,9 +1242,11 @@ function autoTidy() {
 function setTidyNote() {}
 function fillEditor() {
   $$('#editor [data-k]').forEach(el => { el.value = cur[el.dataset.k] || ''; });
-  const c = cur.contractor || '';
-  $('#f-work').innerHTML = `<option value="">Choose a contractor…</option>${contractorList(c).map(n => `<option>${esc(n)}</option>`).join('')}<option value="__other">Other (type a name)</option>`;
-  $('#f-work').value = c; $('#f-workOther').hidden = true; $('#f-workOther').value = '';
+  [['#f-work', 'contractor', 'Choose a contractor…'], ['#f-work2', 'contractor2', 'None']].forEach(([sel, k, first]) => {
+    const c = cur[k] || '';
+    $(sel).innerHTML = `<option value="">${first}</option>${contractorList(c).map(n => `<option>${esc(n)}</option>`).join('')}<option value="__other">Other (type a name)</option>`;
+    $(sel).value = c; $(sel + 'Other').hidden = true; $(sel + 'Other').value = '';
+  });
   renderEdRoom();
   setSeg('#edStatus', cur.status);
 }
@@ -1261,7 +1268,9 @@ $('#setBack').onclick = closeSettings;
 // contractors offered in the snag form; names typed under "Other" are remembered on this device
 const CONTRACTORS = ['AFRY', 'M&S', 'Curtis Moore', 'March', 'JCI', 'Careys', 'JBD', 'Firetec'];
 let savedContractors = [];
-const contractorList = extra => [...new Set([...CONTRACTORS, ...savedContractors, ...records.map(r => r.contractor).filter(Boolean), ...(extra ? [extra] : [])])];
+// both contractors of a snag or report item, for lists and reports
+const contractorsOf = x => [x.contractor, x.contractor2].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' / ');
+const contractorList = extra => [...new Set([...CONTRACTORS, ...savedContractors, ...records.flatMap(r => [r.contractor, r.contractor2]).filter(Boolean), ...(extra ? [extra] : [])])];
 async function rememberContractor(n) { if (contractorList().includes(n)) return; savedContractors.push(n); await db.set('contractors', savedContractors); }
 const WORK = ['Walls', 'Taping and jointing', 'Decoration', 'Window sills', 'Skirting', 'DPM and screed', 'Final decoration', 'Facings', 'Flooring', 'Other'];
 const WORK_RE = [
@@ -1588,7 +1597,7 @@ function showRoomSnags(room) {
     <div class="rphead"><h2>${esc(room.name)}</h2><button class="iconbtn" type="button" id="rpClose" aria-label="Close">${ICON.x}</button></div>
     <button class="btn primary block" type="button" id="rpNew">${ICON.cam}Raise snag</button>
     ${list.length ? `<p class="rpcount">${(n => n ? `${n} open snag${n > 1 ? 's' : ''}` : 'No open snags')(list.filter(r => r.status === 'open').length)}${list.length - list.filter(r => r.status === 'open').length ? `, ${list.length - list.filter(r => r.status === 'open').length} closed` : ''}</p>` : ''}
-    <div class="rplist">${list.length ? list.map(r => `<button type="button" class="rpitem" data-id="${r.id}"><span class="ref num">${refStr(r.ref)}</span><span class="rptext">${esc(r.contractor ? r.contractor + ': ' : '')}${esc(r.description || r.raw || 'No details yet')}</span><span class="pill ${r.status}">${STATUS[r.status]}</span></button>`).join('') : '<p class="settings-note">No snags in this room yet.</p>'}</div></div>`;
+    <div class="rplist">${list.length ? list.map(r => `<button type="button" class="rpitem" data-id="${r.id}"><span class="ref num">${refStr(r.ref)}</span><span class="rptext">${esc(contractorsOf(r) ? contractorsOf(r) + ': ' : '')}${esc(r.description || r.raw || 'No details yet')}</span><span class="pill ${r.status}">${STATUS[r.status]}</span></button>`).join('') : '<p class="settings-note">No snags in this room yet.</p>'}</div></div>`;
   $('#rpClose').onclick = hideRoomPanel;
   $('#rpNew').onclick = () => openEditor(null, { planId: plan.id, roomId: room.id });
   $$('.rpitem', p).forEach(b => b.onclick = () => openEditor(byId(b.dataset.id)));
@@ -1965,15 +1974,17 @@ $('#refReset').onclick = async () => {
   records = []; selected.clear(); await db.set('nextRef', 1);
   renderList(); refreshPlanViews(); showRefNote(); toast('Snag numbers start again from S-001.');
 };
-$('#f-work').addEventListener('change', e => {
-  if (!cur) return; const v = e.target.value, o = $('#f-workOther');
-  o.hidden = v !== '__other';
-  if (v === '__other') { o.value = ''; o.focus(); return; }
-  cur.contractor = v; queueSave();
+[['#f-work', 'contractor'], ['#f-work2', 'contractor2']].forEach(([sel, k]) => {
+  $(sel).addEventListener('change', e => {
+    if (!cur) return; const v = e.target.value, o = $(sel + 'Other');
+    o.hidden = v !== '__other';
+    if (v === '__other') { o.value = ''; o.focus(); return; }
+    cur[k] = v; queueSave();
+  });
+  // "Other": the typed name becomes the contractor, and is offered in the list from then on
+  $(sel + 'Other').addEventListener('input', e => { if (!cur) return; cur[k] = e.target.value.trim(); queueSave(); });
+  $(sel + 'Other').addEventListener('change', e => { const n = e.target.value.trim(); if (n) rememberContractor(n); });
 });
-// "Other": the typed name becomes the contractor, and is offered in the list from then on
-$('#f-workOther').addEventListener('input', e => { if (!cur) return; cur.contractor = e.target.value.trim(); queueSave(); });
-$('#f-workOther').addEventListener('change', e => { const n = e.target.value.trim(); if (n) rememberContractor(n); });
 
 /* --- layout images for the report: each plan with the reported rooms marked --- */
 async function planFigure(p, items) {
@@ -2037,7 +2048,7 @@ async function buildReport() {
   report = {
     title: 'Snagging report', site: sites.join(', '), client: defaults.client || '', preparedBy: settings.preparedBy || defaults.preparedBy || '',
     date: todayISO(), notes: '',
-    items: chosen.map(r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', contractor: r.contractor || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id), pin: r.pin }))
+    items: chosen.map(r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', contractor: r.contractor || '', contractor2: r.contractor2 || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id), pin: r.pin }))
   };
   openReport();
 }
@@ -2071,6 +2082,7 @@ function renderRepItems() {
         </span></header>
       <div class="field"><label for="ri-loc-${i}">Location</label><textarea id="ri-loc-${i}" data-f="location" rows="2">${esc(it.location)}</textarea></div>
       <div class="field"><label for="ri-work-${i}">Contractor</label><select id="ri-work-${i}" data-f="contractor"><option value="">None</option>${contractorList(it.contractor).map(w => `<option${it.contractor === w ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select></div>
+      <div class="field"><label for="ri-work2-${i}">Second contractor</label><select id="ri-work2-${i}" data-f="contractor2"><option value="">None</option>${contractorList(it.contractor2).map(w => `<option${it.contractor2 === w ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select></div>
       <div class="field"><label for="ri-desc-${i}">Description</label><textarea id="ri-desc-${i}" data-f="description" rows="3">${esc(it.description)}</textarea></div>
       <div class="seg two" role="group" aria-label="Status">${Object.entries(STATUS).map(([k, v]) => `<button type="button" data-set="status" data-v="${k}" aria-pressed="${it.status === k}">${v}</button>`).join('')}</div>
       ${itemPhotos(it).length ? `<div class="photos">${itemPhotos(it).map(p => `<div class="photo"><img src="${photoURL(p)}" alt=""><button class="x" type="button" data-pid="${p.id}" aria-label="Leave this photo out of the report">${ICON.x}</button></div>`).join('')}</div>` : ''}
@@ -2133,7 +2145,7 @@ async function makeDocx() {
     width: { size: W, type: D.WidthType.DXA }, columnWidths: cols, layout: D.TableLayoutType.FIXED,
     rows: [
       new D.TableRow({ tableHeader: true, children: head.map((h, i) => cell(P(h, { bold: true, size: 18, color: 'FFFFFF' }), cols[i], '16212C')) }),
-      ...report.items.map(it => new D.TableRow({ cantSplit: true, children: [refStr(it.ref), it.location, it.contractor, it.description, STATUS[it.status]].map((t, i) => cell(P(t || '–', { size: 18 }), cols[i])) }))
+      ...report.items.map(it => new D.TableRow({ cantSplit: true, children: [refStr(it.ref), it.location, contractorsOf(it), it.description, STATUS[it.status]].map((t, i) => cell(P(t || '–', { size: 18 }), cols[i])) }))
     ]
   }));
 
@@ -2151,7 +2163,7 @@ async function makeDocx() {
   for (const it of report.items) {
     children.push(new D.Paragraph({ heading: D.HeadingLevel.HEADING_2, keepNext: true, spacing: { before: 320, after: 100 },
       children: [new D.TextRun(refStr(it.ref) + '   '), new D.TextRun({ text: it.location || 'Location not recorded' })] }));
-    children.push(kv([['Contractor', it.contractor], ['Status', STATUS[it.status]], ['Description', it.description]]));
+    children.push(kv([['Contractor', contractorsOf(it)], ['Status', STATUS[it.status]], ['Description', it.description]]));
     const ph = await reportPics(it);
     if (ph.length) {
       const imgs = [];
@@ -2220,10 +2232,10 @@ $('#printBtn').onclick = async () => {
     <tr><th>Prepared by</th><td>${t(report.preparedBy)}</td></tr><tr><th>Inspection date</th><td>${dateTxt}</td></tr></table>
     ${report.notes ? `<p>${t(report.notes)}</p>` : ''}
     <h2>Schedule of items</h2><table><tr><th>Ref</th><th>Location</th><th>Contractor</th><th>Description</th><th>Status</th></tr>
-    ${report.items.map(it => `<tr><td>${refStr(it.ref)}</td><td>${t(it.location)}</td><td>${t(it.contractor)}</td><td>${t(it.description)}</td><td>${STATUS[it.status]}</td></tr>`).join('')}</table>
+    ${report.items.map(it => `<tr><td>${refStr(it.ref)}</td><td>${t(it.location)}</td><td>${t(contractorsOf(it))}</td><td>${t(it.description)}</td><td>${STATUS[it.status]}</td></tr>`).join('')}</table>
     ${figs.map(f => `<div class="item"><h2>Layout: ${esc(f.name)}</h2><img src="${f.url}" alt="" style="width:100%;max-height:none;border:1px solid #ccc"></div>`).join('')}
     ${report.items.map((it, n) => `<div class="item"><h2>${refStr(it.ref)} &nbsp; ${t(it.location)}</h2>
-      <table><tr><th style="width:25%">Contractor</th><td>${t(it.contractor)}</td></tr><tr><th>Status</th><td>${STATUS[it.status]}</td></tr><tr><th>Description</th><td>${t(it.description)}</td></tr></table>
+      <table><tr><th style="width:25%">Contractor</th><td>${t(contractorsOf(it))}</td></tr><tr><th>Status</th><td>${STATUS[it.status]}</td></tr><tr><th>Description</th><td>${t(it.description)}</td></tr></table>
       <div class="pics">${pics[n].map(p => `<img src="${p.snip ? p.url : photoURL(p)}" alt="">`).join('')}</div></div>`).join('')}`;
   setTimeout(() => window.print(), 300);
 };
@@ -2262,7 +2274,7 @@ async function makePdf() {
     headStyles: { fillColor: ink, textColor: 255 },
     columnStyles: { 0: { cellWidth: 14 }, 1: { cellWidth: 44 }, 2: { cellWidth: 30 }, 4: { cellWidth: 15 } },
     head: [['Ref', 'Location', 'Contractor', 'Description', 'Status']],
-    body: report.items.map(it => [refStr(it.ref), it.location || '–', it.contractor || '–', it.description || '–', STATUS[it.status]])
+    body: report.items.map(it => [refStr(it.ref), it.location || '–', contractorsOf(it) || '–', it.description || '–', STATUS[it.status]])
   });
   // layouts
   for (const f of await reportFigures()) {
@@ -2281,7 +2293,7 @@ async function makePdf() {
     doc.autoTable({
       startY: y + 9, margin: { left: M, right: M }, theme: 'grid', styles: { fontSize: 9, cellPadding: 1.8 },
       columnStyles: { 0: { cellWidth: 36, fontStyle: 'bold', fillColor: [238, 241, 244] } },
-      body: [['Contractor', it.contractor || '–'], ['Status', STATUS[it.status]], ['Description', it.description || '–']]
+      body: [['Contractor', contractorsOf(it) || '–'], ['Status', STATUS[it.status]], ['Description', it.description || '–']]
     });
     y = doc.lastAutoTable.finalY + 3;
     const ph = await reportPics(it);
@@ -2308,7 +2320,7 @@ async function makePdf() {
 const XLSX_HEAD = ['Ref', 'Status', 'Contractor', 'Layout', 'Room', 'Location', 'Description', 'Recorded', 'Photos'];
 function xlsxRow(it, rec) {
   const p = rec && planById(rec.planId);
-  return [refStr(it.ref), STATUS[it.status], it.contractor || '', p ? p.name : '', it.room ? it.room.split(' · ')[0] : '', it.location || '',
+  return [refStr(it.ref), STATUS[it.status], contractorsOf(it), p ? p.name : '', it.room ? it.room.split(' · ')[0] : '', it.location || '',
     it.description || '', rec ? new Date(rec.createdAt) : '', (it.photoIds || []).length];
 }
 async function makeXlsx(items) {
@@ -2322,7 +2334,7 @@ async function makeXlsx(items) {
   const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
   return new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
-const recItem = r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', contractor: r.contractor || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id), pin: r.pin });
+const recItem = r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', contractor: r.contractor || '', contractor2: r.contractor2 || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id), pin: r.pin });
 $('#pdfBtn').onclick = () => {
   if (!report.items.length) { toast('Add at least one item to the report.'); return; }
   withBusy($('#pdfBtn'), 'Building…', async () => offerFile(await makePdf(), fileBase() + '.pdf'));
