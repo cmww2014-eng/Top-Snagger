@@ -235,6 +235,20 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
 .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .photo .x { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; display: grid; place-items: center; }
 .photo .x svg { width: 16px; height: 16px; }
+.photo img { cursor: zoom-in; }
+#lightbox[hidden] { display: none; }
+#lightbox { position: fixed; inset: 0; z-index: 90; background: #000; display: flex; flex-direction: column; }
+#lightbox .lb-stage { flex: 1; overflow: auto; display: grid; place-items: center; touch-action: pan-x pan-y; }
+#lightbox .lb-stage img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; user-select: none; -webkit-user-drag: none; }
+#lightbox .lb-stage.zoomed { place-items: start; }
+#lightbox .lb-stage.zoomed img { max-width: none; max-height: none; width: 250%; cursor: zoom-out; }
+#lightbox .lb-bar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px; background: linear-gradient(rgba(0,0,0,.7), transparent); color: #fff; pointer-events: none; }
+#lightbox .lb-bar > * { pointer-events: auto; }
+#lightbox .lb-count { flex: 1; font-weight: 600; font-size: 15px; }
+#lightbox button { width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(255,255,255,.16); color: #fff; display: grid; place-items: center; font-size: 26px; line-height: 1; cursor: pointer; }
+#lightbox .lb-prev, #lightbox .lb-next { position: absolute; top: 50%; transform: translateY(-50%); }
+#lightbox .lb-prev { left: 10px; } #lightbox .lb-next { right: 10px; }
+#lightbox .lb-hint { position: absolute; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 0; right: 0; text-align: center; color: rgba(255,255,255,.75); font-size: 13px; pointer-events: none; }
 .photobtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .photobtns label { cursor: pointer; }
 .photobtns #edToPhone, .photobtns #edPaste { grid-column: 1 / -1; }
@@ -691,8 +705,56 @@ function renderEdPhotos() {
   $('#edPhotos').innerHTML = cur.photos.map(p => `<div class="photo"><img src="${photoURL(p)}" alt="Snag photo"><button class="x" type="button" data-pid="${p.id}" aria-label="Remove photo">${ICON.x}</button></div>`).join('');
 }
 $('#edPhotos').addEventListener('click', e => {
+  const im = e.target.closest('.photo img');
+  if (im && !e.target.closest('.x')) { openLightbox(cur.photos.map(photoURL), [...$('#edPhotos').querySelectorAll('.photo img')].indexOf(im)); return; }
   const b = e.target.closest('.x'); if (!b) return;
   cur.photos = cur.photos.filter(p => p.id !== b.dataset.pid); renderEdPhotos(); queueSave();
+});
+/* --- full-screen picture viewer: tap a photo; tap the picture to zoom, arrows or swipe for the next one --- */
+let lb = null;
+function openLightbox(urls, i) {
+  if (!urls.length) return;
+  let el = $('#lightbox');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'lightbox'; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Photo');
+    el.innerHTML = `<div class="lb-stage"><img alt="Snag photo"></div><div class="lb-bar"><span class="lb-count"></span><button type="button" class="lb-close" aria-label="Close">✕</button></div><button type="button" class="lb-prev" aria-label="Previous photo">‹</button><button type="button" class="lb-next" aria-label="Next photo">›</button><div class="lb-hint">Tap the picture to zoom in</div>`;
+    document.body.append(el);
+    const stage = el.querySelector('.lb-stage'), img = el.querySelector('img');
+    img.addEventListener('click', e => {
+      const r = img.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+      stage.classList.toggle('zoomed');
+      if (stage.classList.contains('zoomed')) requestAnimationFrame(() => { stage.scrollLeft = fx * img.offsetWidth - stage.clientWidth / 2; stage.scrollTop = fy * img.offsetHeight - stage.clientHeight / 2; });
+    });
+    stage.addEventListener('click', e => { if (e.target === stage) closeLightbox(); });
+    el.querySelector('.lb-close').onclick = () => closeLightbox();
+    el.querySelector('.lb-prev').onclick = () => showLightbox(lb.i - 1);
+    el.querySelector('.lb-next').onclick = () => showLightbox(lb.i + 1);
+    let sx = null;
+    stage.addEventListener('touchstart', e => { sx = !stage.classList.contains('zoomed') && e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+    stage.addEventListener('touchend', e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 50) showLightbox(lb.i + (dx < 0 ? 1 : -1)); });
+  }
+  lb = { urls, i: 0, overflow: document.body.style.overflow };
+  el.hidden = false; document.body.style.overflow = 'hidden';
+  showLightbox(i < 0 ? 0 : i);
+  if (location.hash !== '#photo') history.pushState(null, '', '#photo');
+}
+function showLightbox(i) {
+  if (!lb) return; const el = $('#lightbox'), n = lb.urls.length;
+  lb.i = (i + n) % n;
+  el.querySelector('.lb-stage').classList.remove('zoomed');
+  el.querySelector('img').src = lb.urls[lb.i];
+  el.querySelector('.lb-count').textContent = n > 1 ? `Photo ${lb.i + 1} of ${n}` : '';
+  el.querySelectorAll('.lb-prev, .lb-next').forEach(b => b.hidden = n < 2);
+}
+function closeLightbox(fromHistory) {
+  if (!lb) return; $('#lightbox').hidden = true; document.body.style.overflow = lb.overflow; lb = null;
+  if (!fromHistory && location.hash === '#photo') history.back();
+}
+document.addEventListener('keydown', e => {
+  if (!lb) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); }
+  else if (e.key === 'ArrowRight') showLightbox(lb.i + 1);
+  else if (e.key === 'ArrowLeft') showLightbox(lb.i - 1);
 });
 function renderDelete(confirming) {
   const w = $('#delWrap');
@@ -1966,6 +2028,8 @@ $('#repItems').addEventListener('input', e => {
 $('#repItems').addEventListener('click', e => {
   const art = e.target.closest('.rep-item'); if (!art) return;
   const i = +art.dataset.i, it = report.items[i];
+  const im = e.target.closest('.photo img');
+  if (im) { const ims = [...art.querySelectorAll('.photo img')]; openLightbox(ims.map(x => x.src), ims.indexOf(im)); return; }
   const seg = e.target.closest('[data-set]');
   if (seg) { it[seg.dataset.set] = seg.dataset.v; $$(`[data-set="${seg.dataset.set}"]`, art).forEach(b => b.setAttribute('aria-pressed', b === seg)); return; }
   const x = e.target.closest('.x');
@@ -2302,6 +2366,7 @@ async function loadExamples() {
 
 /* ---------------- back button ---------------- */
 window.addEventListener('popstate', () => {
+  if (lb && location.hash !== '#photo') { closeLightbox(true); return; }
   if (!$('#pinSheet').hidden && location.hash !== '#pin') closePinSheet(false);
   if (!$('#editor').hidden && location.hash !== '#snag') { stopVoice(); (cur ? restampPhotos(cur) : Promise.resolve()).then(() => saveCurrent()).then(() => { cur = null; $('#editor').hidden = true; document.body.style.overflow = ''; renderList(); }); }
   if (!$('#report').hidden && location.hash !== '#report') { $('#report').hidden = true; document.body.style.overflow = ''; }
