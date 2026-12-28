@@ -239,7 +239,7 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
 .locsnip { margin: -4px 0 16px; }
 .locsnip img { display: block; width: 100%; max-width: 520px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; border: 1px solid var(--line, #d0d7de); background: #fff; cursor: zoom-in; }
 .locsnip figcaption { font-size: 13px; color: var(--muted, #5b6b7a); margin-top: 4px; }
-#lightbox[hidden] { display: none; }
+#lightbox[hidden], #placer[hidden] { display: none !important; }
 #lightbox { position: fixed; inset: 0; z-index: 90; background: #000; display: flex; flex-direction: column; }
 #lightbox .lb-stage { flex: 1; overflow: auto; display: grid; place-items: center; touch-action: pan-x pan-y; }
 #lightbox .lb-stage img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; user-select: none; -webkit-user-drag: none; }
@@ -364,6 +364,7 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
         <textarea id="f-location" data-k="location" rows="2" placeholder="Room or area. Optional, add it any time"></textarea>
       </div>
       <figure class="locsnip" id="edSnip" hidden><img alt="Where this snag is on the layout"><figcaption></figcaption></figure>
+      <button class="btn ghost block" type="button" id="edPlace" style="margin:-4px 0 16px">Place on a layout</button>
       <div class="roomchip" id="edRoom" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.3-7-12a7 7 0 0 1 14 0c0 5.7-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg><span id="edRoomName"></span><button type="button" id="edRoomClear">Remove</button></div>
       <div class="field">
         <span class="label">Photos</span>
@@ -501,6 +502,28 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
   </section>
 
   <!-- label a photo pinned on a layout -->
+  <section class="sheet" id="placer" hidden aria-label="Place the snag on a layout" style="z-index:47;display:flex;flex-direction:column;overflow:hidden">
+    <header class="top"><div class="wrap">
+      <button class="iconbtn" id="placeBack" type="button" aria-label="Cancel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h1><span id="placeTitle">Place the snag</span></h1>
+    </div></header>
+    <div class="wrap" style="padding-block:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <select id="placeSel" aria-label="Layout" style="flex:1;min-width:180px"></select>
+      <button class="btn ghost" type="button" id="placeOut" aria-label="Zoom out" style="width:46px;padding:0">−</button>
+      <button class="btn ghost" type="button" id="placeIn" aria-label="Zoom in" style="width:46px;padding:0">+</button>
+    </div>
+    <p class="wrap" id="placeHint" style="margin:0 auto 6px;font-size:14px;color:var(--muted,#5b6b7a)">Tap the spot where the snag is.</p>
+    <div id="placeStage" style="flex:1;overflow:auto;background:#fff;border-top:1px solid #d0d7de;border-bottom:1px solid #d0d7de;-webkit-overflow-scrolling:touch">
+      <div id="placeWrap" style="position:relative;margin:0 auto"><img id="placeImg" alt="" style="display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none;cursor:crosshair">
+        <div id="placeMark" hidden style="position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border:4px solid #d92d20;border-radius:50%;box-shadow:0 0 0 3px rgba(255,255,255,.8);pointer-events:none"><div style="position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;background:#d92d20;border-radius:50%"></div></div>
+      </div>
+    </div>
+    <div class="wrap" style="padding-block:10px calc(10px + env(safe-area-inset-bottom,0px));display:flex;gap:8px">
+      <button class="btn ghost" type="button" id="placeCancel" style="flex:1">Cancel</button>
+      <button class="btn primary" type="button" id="placeSave" style="flex:2" disabled>Save this spot</button>
+    </div>
+  </section>
+
   <section class="sheet" id="pinSheet" hidden aria-label="Label the photo" style="z-index:46">
     <header class="top"><div class="wrap">
       <button class="iconbtn" id="pinBack" type="button" aria-label="Cancel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -1944,12 +1967,75 @@ async function locationSnip(r) {
 }
 async function renderEdSnip() {
   const f = $('#edSnip'), r = cur; if (!r) return;
+  $('#edPlace').textContent = r.pin || r.roomId ? 'Move it on the layout' : 'Place on a layout';
+  $('#edPlace').hidden = !plans.some(p => p.blob);
   const s = r.planId && await locationSnip(r);
   if (r !== cur) return;
   f.hidden = !s; if (!s) return;
   f.querySelector('img').src = s.url;
   f.querySelector('figcaption').textContent = 'Where it is on ' + shortPlan(planById(r.planId).name) + '. Tap to enlarge.';
 }
+/* --- place a snag on a layout, or move it: tap the spot on the drawing --- */
+let placing = null;
+function openPlacer() {
+  if (!cur) return;
+  const list = sortedPlans().filter(p => p.blob);
+  if (!list.length) { toast('There are no layouts on this device yet. Load the project layouts first.', 5000); return; }
+  const start = list.find(p => p.id === cur.planId) || list.find(p => p.id === plan?.id) || list[0];
+  placing = { planId: start.id, pin: cur.planId === start.id && cur.pin ? { ...cur.pin } : null, zoom: 1 };
+  $('#placeSel').innerHTML = list.map(p => `<option value="${p.id}">${esc(shortPlan(p.name))}</option>`).join('');
+  $('#placeTitle').textContent = (cur.pin || cur.roomId ? 'Move ' : 'Place ') + (cur.ref ? refStr(cur.ref) : 'the snag');
+  $('#placer').hidden = false;
+  showPlacerPlan(start.id, true);
+  if (location.hash !== '#place') history.pushState(null, '', '#place');
+}
+function showPlacerPlan(id, keepPin) {
+  const p = planById(id); if (!p) return;
+  placing.planId = id; if (!keepPin) placing.pin = null;
+  $('#placeSel').value = id; $('#placeImg').src = planURL(p);
+  placing.zoom = Math.max(1, Math.min(3, p.w / p.h > 1.6 ? 1.6 : 1));
+  layoutPlacer(true);
+}
+function layoutPlacer(center) {
+  const p = planById(placing.planId), st = $('#placeStage'), w = $('#placeWrap');
+  const fit = Math.min(st.clientWidth, (st.clientHeight || 400) * p.w / p.h);
+  w.style.width = Math.round(Math.max(fit, 200) * placing.zoom) + 'px';
+  const m = $('#placeMark'), pin = placing.pin;
+  m.hidden = !pin; if (pin) { m.style.left = (pin.x / p.w * 100) + '%'; m.style.top = (pin.y / p.h * 100) + '%'; }
+  $('#placeSave').disabled = !pin;
+  $('#placeHint').textContent = pin ? 'Tap somewhere else to move it, then Save this spot.' : 'Tap the spot on the drawing where the snag is.';
+  if (center && pin) requestAnimationFrame(() => { st.scrollLeft = pin.x / p.w * w.offsetWidth - st.clientWidth / 2; st.scrollTop = pin.y / p.h * w.offsetHeight - st.clientHeight / 2; });
+}
+function zoomPlacer(f) {
+  const st = $('#placeStage'), w = $('#placeWrap');
+  const cx = (st.scrollLeft + st.clientWidth / 2) / w.offsetWidth, cy = (st.scrollTop + st.clientHeight / 2) / w.offsetHeight;
+  placing.zoom = Math.max(1, Math.min(8, placing.zoom * f)); layoutPlacer();
+  st.scrollLeft = cx * w.offsetWidth - st.clientWidth / 2; st.scrollTop = cy * w.offsetHeight - st.clientHeight / 2;
+}
+function closePlacer(fromHistory) {
+  if (!placing) return; placing = null; $('#placer').hidden = true;
+  if (!fromHistory && location.hash === '#place') history.back();
+}
+$('#edPlace').onclick = openPlacer;
+$('#placeSel').onchange = e => showPlacerPlan(e.target.value);
+$('#placeIn').onclick = () => zoomPlacer(1.5);
+$('#placeOut').onclick = () => zoomPlacer(1 / 1.5);
+$('#placeBack').onclick = $('#placeCancel').onclick = () => closePlacer();
+$('#placeImg').addEventListener('click', e => {
+  if (!placing) return; const p = planById(placing.planId), r = e.target.getBoundingClientRect();
+  placing.pin = { x: Math.round((e.clientX - r.left) / r.width * p.w), y: Math.round((e.clientY - r.top) / r.height * p.h) };
+  layoutPlacer();
+});
+$('#placeSave').onclick = () => {
+  if (!placing?.pin || !cur) return;
+  const p = planById(placing.planId), before = layoutPlace(cur);
+  const room = [...p.rooms].sort((a, b) => a.w * a.h - b.w * b.h).find(r => inRoom(r, placing.pin.x, placing.pin.y));
+  cur.planId = p.id; cur.pin = placing.pin; cur.roomId = room ? room.id : undefined; delete cur.roomName;
+  // Location follows the new spot, unless it was typed by hand
+  if (!cur.location || cur.location === before) { cur.location = layoutPlace(cur); $('#f-location').value = cur.location; }
+  closePlacer(); renderEdRoom(); queueSave(); refreshPlanViews();
+  toast('Snag placed on ' + shortPlan(p.name) + '.');
+};
 $('#edSnip').addEventListener('click', () => { const u = $('#edSnip img').src; if (u) openLightbox([u], 0); });
 // pictures for a report item: the layout close-up first, then the photos
 const reportPics = async it => { const r = byId(it.id), s = r && await locationSnip(r); return [...(s ? [s] : []), ...itemPhotos(it)]; };
@@ -2434,9 +2520,10 @@ async function loadExamples() {
 
 /* ---------------- back button ---------------- */
 window.addEventListener('popstate', () => {
+  if (placing && location.hash !== '#place') { closePlacer(true); return; }
   if (lb && location.hash !== '#photo') { closeLightbox(true); return; }
   if (!$('#pinSheet').hidden && location.hash !== '#pin') closePinSheet(false);
-  if (!$('#editor').hidden && location.hash !== '#snag') { stopVoice(); (cur ? restampPhotos(cur) : Promise.resolve()).then(() => saveCurrent()).then(() => { cur = null; $('#editor').hidden = true; document.body.style.overflow = ''; renderList(); }); }
+  if (!$('#editor').hidden && !['#snag', '#place', '#photo'].includes(location.hash)) { stopVoice(); (cur ? restampPhotos(cur) : Promise.resolve()).then(() => saveCurrent()).then(() => { cur = null; $('#editor').hidden = true; document.body.style.overflow = ''; renderList(); }); }
   if (!$('#report').hidden && location.hash !== '#report') { $('#report').hidden = true; document.body.style.overflow = ''; }
   if (!$('#settings').hidden && location.hash !== '#setup') { $('#settings').hidden = true; document.body.style.overflow = ''; }
   if (!homeMode && !$('#planView').hidden && !['#plan', '#snag'].includes(location.hash)) { $('#planView').hidden = true; plan = null; renderPlans(); }
