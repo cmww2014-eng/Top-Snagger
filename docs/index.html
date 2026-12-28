@@ -261,7 +261,7 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
 #lightbox .lb-hint { position: absolute; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 0; right: 0; text-align: center; color: rgba(255,255,255,.75); font-size: 13px; pointer-events: none; }
 .photobtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .photobtns label { cursor: pointer; }
-.photobtns #edToPhone, .photobtns #edPaste { grid-column: 1 / -1; }
+.photobtns #edToPhone, .photobtns #edPaste, .photobtns #edUnremove { grid-column: 1 / -1; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .saved { font-size: 13px; opacity: .75; white-space: nowrap; }
 .confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--defect-bg); color: var(--defect); border-radius: 12px; padding: 10px 12px; font-weight: 600; }
@@ -380,6 +380,7 @@ h1, h2, h3 { font-family: var(--f-display); letter-spacing: .01em; line-height: 
           <label class="btn dark" for="camInput"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H8l1.5-2h5L16 6h2.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg>Take photo</label>
           <label class="btn ghost" for="galInput"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>Add from gallery</label>
           <button class="btn ghost" type="button" id="edPaste" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>Paste a snip</button>
+          <button class="btn ghost" type="button" id="edUnremove" hidden>Bring back removed photo</button>
           <button class="btn ghost" type="button" id="edToPhone" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Save to phone</button>
         </div>
         <input type="file" id="camInput" accept="image/*" capture="environment" class="visually-hidden">
@@ -741,13 +742,25 @@ async function openEditor(r, ctx) {
 function setSeg(sel, v) { $$(sel + ' button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); }
 function renderEdPhotos() {
   $('#edToPhone').hidden = !cur.photos.length;
+  const nb = (cur.removedPhotos || []).length;
+  $('#edUnremove').hidden = !nb; $('#edUnremove').textContent = nb > 1 ? `Bring back removed photo (${nb})` : 'Bring back removed photo';
   $('#edPhotos').innerHTML = cur.photos.map(p => `<div class="photo"><img src="${photoURL(p)}" alt="Snag photo"><button class="x" type="button" data-pid="${p.id}" aria-label="Remove photo">${ICON.x}</button></div>`).join('');
 }
+$('#edUnremove').onclick = () => {
+  if (!cur?.removedPhotos?.length) return;
+  const [p, ...rest] = cur.removedPhotos; cur.removedPhotos = rest;
+  if (!cur.photos.some(x => x.id === p.id)) cur.photos.push(p);
+  renderEdPhotos(); queueSave(); toast('Photo brought back.');
+};
 $('#edPhotos').addEventListener('click', e => {
   const im = e.target.closest('.photo img');
   if (im && !e.target.closest('.x')) { openLightbox(cur.photos.map(photoURL), [...$('#edPhotos').querySelectorAll('.photo img')].indexOf(im)); return; }
   const b = e.target.closest('.x'); if (!b) return;
-  cur.photos = cur.photos.filter(p => p.id !== b.dataset.pid); renderEdPhotos(); queueSave();
+  const gone = cur.photos.find(p => p.id === b.dataset.pid);
+  cur.photos = cur.photos.filter(p => p !== gone);
+  // keep the last few removed photos on this device, so a slip can be undone
+  if (gone) cur.removedPhotos = [gone, ...(cur.removedPhotos || [])].slice(0, 10);
+  renderEdPhotos(); queueSave(); toast('Photo removed. Tap "Bring back removed photo" to undo.', 4500);
 });
 /* --- full-screen picture viewer: tap a photo; tap the picture to zoom, arrows or swipe for the next one --- */
 let lb = null;
@@ -2454,7 +2467,7 @@ async function backup() {
   if (!records.length && !plans.length) { toast('There is nothing to back up yet.'); return; }
   toast('Preparing backup…');
   const out = [];
-  for (const r of records) out.push({ ...r, photos: await Promise.all(r.photos.map(async p => ({ ...p, blob: undefined, orig: p.orig ? await blobToDataURL(p.orig) : undefined, data: await blobToDataURL(p.blob) }))) });
+  for (const { removedPhotos, ...r } of records) out.push({ ...r, photos: await Promise.all(r.photos.map(async p => ({ ...p, blob: undefined, orig: p.orig ? await blobToDataURL(p.orig) : undefined, data: await blobToDataURL(p.blob) }))) });
   const json = JSON.stringify({ app: 'snag-recorder', version: 1, exportedAt: new Date().toISOString(), nextRef: await db.get('nextRef', 1), records: out, plans: await plansForBackup() });
   await offerFile(new Blob([json], { type: 'application/json' }), 'Top Snagger backup ' + todayISO() + '.json');
 }
@@ -2466,8 +2479,19 @@ async function restore(file) {
   if (!data || data.app !== 'snag-recorder' || !Array.isArray(data.records)) { toast('That file is not a Top Snagger backup.'); return; }
   let added = 0, badPhotos = 0, failed = 0, np = 0;
   const blobOf = u => typeof u === 'string' && u.startsWith('data:') ? dataURLToBlob(u) : undefined;
+  let recovered = 0;
   for (const r of data.records) {
-    if (!r || !r.id || byId(r.id)) continue;
+    if (!r || !r.id) continue;
+    const have = byId(r.id);
+    if (have) {
+      // a snag already on this device: put back any photo it has lost since the backup, change nothing else
+      const missing = (r.photos || []).filter(p => p && p.id && !have.photos.some(x => x.id === p.id));
+      for (const p of missing) {
+        try { const blob = await blobOf(p.data), orig = await blobOf(p.orig); if (blob || orig) { have.photos.push({ ...p, data: undefined, blob: blob || orig, orig }); recovered++; } } catch { badPhotos++; }
+      }
+      if (missing.length) { if (have.removedPhotos) have.removedPhotos = have.removedPhotos.filter(x => !have.photos.some(y => y.id === x.id)); await db.put(have); }
+      continue;
+    }
     try {
       const photos = [];
       for (const p of r.photos || []) {
@@ -2487,7 +2511,8 @@ async function restore(file) {
   const next = Math.max(await db.get('nextRef', 1), data.nextRef || 1, ...records.map(r => (r.ref || 0) + 1));
   await db.set('nextRef', next);
   renderList(); refreshPlanViews();
-  const msg = added || np ? `Restored ${added} snag${added === 1 ? '' : 's'}${np ? ` and ${np} layout${np === 1 ? '' : 's'}` : ''}.` : data.records.length ? 'Those snags are already on this device.' : 'That backup has no snags in it.';
+  const parts = [added && `${added} snag${added === 1 ? '' : 's'}`, np && `${np} layout${np === 1 ? '' : 's'}`, recovered && `${recovered} missing photo${recovered === 1 ? '' : 's'}`].filter(Boolean);
+  const msg = parts.length ? `Restored ${parts.join(', ')}.` : data.records.length ? 'Those snags and photos are already on this device.' : 'That backup has no snags in it.';
   toast(msg + (badPhotos ? ` ${badPhotos} photo${badPhotos === 1 ? ' was' : 's were'} damaged and left out.` : '') + (failed ? ` ${failed} snag${failed === 1 ? '' : 's'} could not be saved (the computer may be short of space).` : ''), 9000);
 }
 
