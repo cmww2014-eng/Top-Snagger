@@ -724,13 +724,13 @@ $('#restoreInput').onchange = e => { $('#menu').hidden = true; const f = e.targe
 
 /* ---------------- editor ---------------- */
 let saveT = null;
-const isBlank = r => !r.photos.length && !r.contractor && !r.contractor2 && !r.raw && !r.location && !r.description && !r.action && !r.trade && !r.element;
+const isBlank = r => !r.photos.length && !r.contractor && !r.contractor2 && !r.raw && (!r.location || r.location === layoutPlace(r)) && !r.description && !r.action && !r.trade && !r.element;
 async function openEditor(r, ctx) {
   stopVoice();
   curIsNew = !r;
   if (r) cur = structuredClone ? { ...r, photos: [...r.photos] } : r;
   else cur = { id: uid(), ref: 0, createdAt: Date.now(), updatedAt: Date.now(), site: settings.project || (await db.get('lastSite', '')), raw: '', element: '', location: '', description: '', action: '', trade: '', tidiedRaw: '', category: 'defect', status: 'open', photos: [], work: '' };
-  if (!r && ctx) { Object.assign(cur, ctx); cur.location = roomLabel(cur); }
+  if (!r && ctx) { Object.assign(cur, ctx); cur.location = layoutPlace(cur); }
   if (!cur.description && cur.raw) cur.description = cur.raw;
   $('#edTitle').textContent = r ? refStr(r.ref) : 'New snag';
   $('#edSaved').textContent = r ? 'Saved' : '';
@@ -1666,6 +1666,11 @@ function placePin(e) {
   const p = svgPoint(e), room = [...plan.rooms].sort((a, b) => a.w * a.h - b.w * b.h).find(r => inRoom(r, p.x, p.y));
   pendingPin = { planId: plan.id, x: Math.round(p.x), y: Math.round(p.y), roomId: room ? room.id : undefined };
   setPinMode(false);
+  // on a computer there is no camera to start: open a new snag at the spot, and add pictures and details there
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    const ctx = { planId: pendingPin.planId, roomId: pendingPin.roomId, pin: { x: pendingPin.x, y: pendingPin.y } };
+    pendingPin = null; openEditor(null, ctx); return;
+  }
   $('#pinCam').click();
 }
 // cancelling the camera takes the pin away again
