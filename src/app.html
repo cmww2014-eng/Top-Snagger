@@ -2551,6 +2551,8 @@ async function loadExamples() {
 /* ---------------- back button ---------------- */
 window.addEventListener('popstate', () => {
   if (placing && location.hash !== '#place') { closePlacer(true); return; }
+  // back from the photo viewer or the placer to the open snag: nothing else to change
+  if (!$('#editor').hidden && location.hash === '#snag') return;
   if (lb && location.hash !== '#photo') { closeLightbox(true); return; }
   if (!$('#pinSheet').hidden && location.hash !== '#pin') closePinSheet(false);
   if (!$('#editor').hidden && !['#snag', '#place', '#photo'].includes(location.hash)) { stopVoice(); (cur ? restampPhotos(cur) : Promise.resolve()).then(() => saveCurrent()).then(() => { cur = null; $('#editor').hidden = true; document.body.style.overflow = ''; renderList(); }); }
