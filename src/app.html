@@ -2157,7 +2157,7 @@ async function restorePlans(list) {
 
 /* ---------------- report ---------------- */
 async function buildReport() {
-  const chosen = records.filter(r => selected.has(r.id)).sort((a, b) => (roomLabel(a) || '\uffff').localeCompare(roomLabel(b) || '\uffff', 'en', { numeric: true }) || a.ref - b.ref);
+  const chosen = records.filter(r => selected.has(r.id)).sort((a, b) => (a.ref || 0) - (b.ref || 0));
   const defaults = await db.get('reportDefaults', {});
   const sites = [...new Set(chosen.map(r => r.site).filter(Boolean))];
   report = {
@@ -2408,38 +2408,32 @@ async function makePdf() {
     head: [['Ref', 'Location', 'Contractor', 'Description', 'Status']],
     body: report.items.map(it => [refStr(it.ref), it.location || '–', contractorsOf(it) || '–', it.description || '–', STATUS[it.status]])
   });
-  // layouts
-  for (const f of await reportFigures()) {
-    doc.addPage(); doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('Layout: ' + f.name, M, 20, { maxWidth: CW });
-    let w = CW, h = w * f.h / f.w; if (h > 250) { h = 250; w = h * f.w / f.h; }
-    doc.addImage(await blobToDataURL(f.blob), imgFmt(f.blob), M + (CW - w) / 2, 28, w, h);
-  }
-  // item details
-  doc.addPage(); doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('Item details', M, 20);
-  y = 26;
-  for (const it of report.items) {
-    if (y > 250) { doc.addPage(); y = 20; }
+  // item details: two snags to a page, each with its layout close-up and photos
+  const TOP = 16, SLOT = 134;
+  for (const [n, it] of report.items.entries()) {
+    if (n % 2 === 0) doc.addPage();
+    const y0 = TOP + (n % 2) * SLOT, bottom = y0 + SLOT - 6;
+    let y = y0;
+    if (n % 2) { doc.setDrawColor(200); doc.setLineWidth(0.3); doc.line(M, y0 - 4, PW - M, y0 - 4); }
     doc.setFillColor(...amber); doc.rect(M, y, CW, 8, 'F');
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...ink);
     doc.text(`${refStr(it.ref)}   ${it.location || 'Location not recorded'}`, M + 2, y + 5.5, { maxWidth: CW - 4 });
     doc.autoTable({
-      startY: y + 9, margin: { left: M, right: M }, theme: 'grid', styles: { fontSize: 9, cellPadding: 1.8 },
-      columnStyles: { 0: { cellWidth: 36, fontStyle: 'bold', fillColor: [238, 241, 244] } },
+      startY: y + 9, margin: { left: M, right: M }, theme: 'grid', styles: { fontSize: 9, cellPadding: 1.6 },
+      columnStyles: { 0: { cellWidth: 32, fontStyle: 'bold', fillColor: [238, 241, 244] } },
       body: [['Contractor', contractorsOf(it) || '–'], ['Status', STATUS[it.status]], ['Description', it.description || '–']]
     });
     y = doc.lastAutoTable.finalY + 3;
     const ph = await reportPics(it);
-    for (let i = 0; i < ph.length; i += 2) {
-      const pair = ph.slice(i, i + 2); const colW = (CW - 4) / 2;
-      const hs = pair.map(p => Math.min(70, colW * p.h / p.w)); const rowH = Math.max(...hs);
-      if (y + rowH > 285) { doc.addPage(); y = 20; }
-      for (let j = 0; j < pair.length; j++) {
-        const p = pair[j]; let h = hs[j], w = h * p.w / p.h;
-        doc.addImage(await blobToDataURL(p.blob), imgFmt(p.blob), M + j * (colW + 4) + (colW - w) / 2, y, w, h);
-      }
-      y += rowH + 4;
+    if (!ph.length) continue;
+    // fit every picture into the space left in this half page
+    const avail = Math.max(30, bottom - y), cols = ph.length <= 2 ? 2 : ph.length <= 3 ? 3 : ph.length <= 4 ? 2 : ph.length <= 6 ? 3 : 4;
+    const rowsN = Math.ceil(ph.length / cols), gap = 3, cw = (CW - gap * (cols - 1)) / cols, ch = (avail - gap * (rowsN - 1)) / rowsN;
+    for (const [k, p] of ph.entries()) {
+      const cx = M + (k % cols) * (cw + gap), cy = y + Math.floor(k / cols) * (ch + gap);
+      let w = cw, h = w * p.h / p.w; if (h > ch) { h = ch; w = h * p.w / p.h; }
+      doc.addImage(await blobToDataURL(p.blob), imgFmt(p.blob), cx + (cw - w) / 2, cy, w, h);
     }
-    y += 5;
   }
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
@@ -2449,58 +2443,62 @@ async function makePdf() {
   return doc.output('blob');
 }
 
-const XLSX_HEAD = ['Ref', 'Status', 'Contractor', 'Layout', 'Room', 'Location', 'Description', 'Recorded', 'Photos'];
-function xlsxRow(it, rec) {
-  const p = rec && planById(rec.planId);
-  return [refStr(it.ref), STATUS[it.status], contractorsOf(it), p ? p.name : '', it.room ? it.room.split(' · ')[0] : '', it.location || '',
-    it.description || '', rec ? new Date(rec.createdAt) : '', (it.photoIds || []).length];
-}
+/* --- Excel: written directly (bold headers, wrapped text, fit to page width, pictures placed in cells) --- */
+const xmlEsc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+const colName = i => { let s = ''; for (i++; i; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
+const fmtRecorded = t => t ? new Date(t).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '') : '';
 async function makeXlsx(items, withPictures) {
-  await needLib('xlsx');
-  const X = window.XLSX;
-  // pictures for each row: the layout close-up, then the photos (report export only)
-  const pics = withPictures ? await Promise.all(items.map(reportPics)) : [];
-  const maxPics = Math.max(0, ...pics.map(p => p.length));
-  const head = maxPics ? [...XLSX_HEAD, 'Pictures'] : XLSX_HEAD;
-  const rows = [head, ...items.map(it => xlsxRow(it, byId(it.id)))];
-  const ws = X.utils.aoa_to_sheet(rows, { cellDates: true, dateNF: 'dd/mm/yyyy hh:mm' });
-  ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length - 1, c: XLSX_HEAD.length - 1 } }) };
-  const PW = 200, PH = 150, COLW = 30;  // picture box in pixels; column width in characters (about 215 px)
-  ws['!cols'] = [8, 9, 20, 34, 24, 34, 70, 16, 8, ...Array(maxPics).fill(COLW)].map(w => ({ wch: w }));
-  if (maxPics) ws['!rows'] = rows.map((_, i) => i && pics[i - 1].length ? { hpx: PH + 12 } : {});
-  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Snags');
-  const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
-  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  if (!maxPics) return new Blob([out], { type });
-  // SheetJS cannot place pictures, so they are added to the workbook's files directly
   await needLib('jszip');
-  const zip = await window.JSZip.loadAsync(out);
-  const E = 9525, anchors = [], rels = [];
-  let n = 0;
-  for (const [ri, list] of pics.entries()) for (const [ci, p] of list.entries()) {
-    n++; const png = /png/i.test(p.blob.type), ext = png ? 'png' : 'jpeg';
-    zip.file(`xl/media/image${n}.${ext}`, await p.blob.arrayBuffer());
-    rels.push(`<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${n}.${ext}"/>`);
-    const k = Math.min(PW / (p.w || PW), PH / (p.h || PH)), w = Math.round((p.w || PW) * k), h = Math.round((p.h || PH) * k);
-    anchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${XLSX_HEAD.length + ci}</xdr:col><xdr:colOff>${6 * E}</xdr:colOff><xdr:row>${ri + 1}</xdr:row><xdr:rowOff>${6 * E}</xdr:rowOff></xdr:from><xdr:ext cx="${w * E}" cy="${h * E}"/>`
-      + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${n + 1}" name="Picture ${n}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`
-      + `<xdr:blipFill><a:blip r:embed="rId${n}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
-      + `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w * E}" cy="${h * E}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`);
-  }
-  zip.file('xl/drawings/drawing1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${anchors.join('')}</xdr:wsDr>`);
-  zip.file('xl/drawings/_rels/drawing1.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`);
-  const relPath = 'xl/worksheets/_rels/sheet1.xml.rels', drRel = '<Relationship Id="rIdPics" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>';
-  const oldRels = zip.file(relPath) ? await zip.file(relPath).async('string') : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
-  zip.file(relPath, oldRels.replace('</Relationships>', drRel + '</Relationships>'));
-  let sheet = await zip.file('xl/worksheets/sheet1.xml').async('string');
-  if (!/xmlns:r=/.test(sheet)) sheet = sheet.replace('<worksheet ', '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ');
-  sheet = /<(legacyDrawing|tableParts|extLst)\b/.test(sheet) ? sheet.replace(/<(legacyDrawing|tableParts|extLst)\b/, '<drawing r:id="rIdPics"/><$1') : sheet.replace('</worksheet>', '<drawing r:id="rIdPics"/></worksheet>');
+  items = [...items].sort((a, b) => (a.ref || 0) - (b.ref || 0));
+  const recs = items.map(it => byId(it.id));
+  // pictures per row: the layout close-up, then every photo of the snag
+  const snips = withPictures ? await Promise.all(recs.map(r => r ? locationSnip(r) : null)) : [];
+  const photos = withPictures ? items.map(it => itemPhotos(it)) : [];
+  const nImg = withPictures ? Math.max(1, ...photos.map(p => p.length)) : 0;
+  const head = ['Ref', 'Status', 'Contractor', 'Location', 'Description', 'Recorded', ...(withPictures ? ['Location snip', ...Array.from({ length: nImg }, (_, i) => nImg > 1 ? 'Image ' + (i + 1) : 'Image')] : ['Photos'])];
+  const widths = [9, 9, 18, 30, 48, 16, ...(withPictures ? [32, ...Array(nImg).fill(26)] : [8])];
+  const media = [];  // { blob, ext }
+  const cell = (r, c, v, style) => `<c r="${colName(c)}${r}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`;
+  const pic = (r, c, b) => { if (!b) return ''; media.push({ blob: b.blob, ext: /png/i.test(b.blob.type) ? 'png' : 'jpeg' }); return `<c r="${colName(c)}${r}" s="2" t="e" vm="${media.length}"><v>#VALUE!</v></c>`; };
+  const rowsXml = [`<row r="1">${head.map((h, c) => cell(1, c, h, 1)).join('')}</row>`];
+  items.forEach((it, i) => {
+    const r = i + 2, rec = recs[i];
+    const vals = [refStr(it.ref), STATUS[it.status], contractorsOf(it), it.location || '', it.description || '', fmtRecorded(rec && rec.createdAt)];
+    let x = vals.map((v, c) => cell(r, c, v, 2)).join('');
+    if (withPictures) { x += pic(r, 6, snips[i]); photos[i].forEach((p, k) => { x += pic(r, 7 + k, p); }); }
+    else x += `<c r="${colName(6)}${r}" s="2"><v>${(it.photoIds || []).length}</v></c>`;
+    const hasPic = withPictures && (snips[i] || photos[i].length);
+    rowsXml.push(`<row r="${r}"${hasPic ? ' ht="120" customHeight="1"' : ''}>${x}</row>`);
+  });
+  const last = colName(head.length - 1) + (items.length + 1);
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}"/><sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rowsXml.join('')}</sheetData><autoFilter ref="A1:${last}"/><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" fitToHeight="0" orientation="landscape"/></worksheet>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE9EDF1"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FF16212C"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="0"/><tableStyles count="0" defaultTableStyle="TableStyleMedium9" defaultPivotStyle="PivotStyleLight16"/></styleSheet>`;
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const n = media.length, zip = new window.JSZip();
+  const wbRels = [[`${R}/worksheet`, 'worksheets/sheet1.xml'], [`${R}/styles`, 'styles.xml'],
+    ...(n ? [[`${R}/sheetMetadata`, 'metadata.xml'], ['http://schemas.microsoft.com/office/2022/10/relationships/richValueRel', 'richData/richValueRel.xml'],
+      ['http://schemas.microsoft.com/office/2017/06/relationships/rdRichValue', 'richData/rdrichvalue.xml'], ['http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueStructure', 'richData/rdrichvaluestructure.xml'],
+      ['http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueTypes', 'richData/rdRichValueTypes.xml']] : [])];
+  zip.file('[Content_Types].xml', X + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`
+    + (n ? `<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/><Override PartName="/xl/richData/rdRichValueTypes.xml" ContentType="application/vnd.ms-excel.rdrichvaluetypes+xml"/><Override PartName="/xl/richData/rdrichvalue.xml" ContentType="application/vnd.ms-excel.rdrichvalue+xml"/><Override PartName="/xl/richData/rdrichvaluestructure.xml" ContentType="application/vnd.ms-excel.rdrichvaluestructure+xml"/><Override PartName="/xl/richData/richValueRel.xml" ContentType="application/vnd.ms-excel.richvaluerel+xml"/>` : '') + `</Types>`);
+  zip.file('_rels/.rels', X + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+  zip.file('xl/workbook.xml', X + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><bookViews><workbookView xWindow="240" yWindow="15" windowWidth="16095" windowHeight="9660"/></bookViews><sheets><sheet name="items" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">items!$A$1:$${colName(head.length - 1)}$${items.length + 1}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">items!$1:$1</definedName></definedNames><calcPr calcId="124519" fullCalcOnLoad="1"/></workbook>`);
+  zip.file('xl/_rels/workbook.xml.rels', X + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${wbRels.map(([t, g], i) => `<Relationship Id="rId${i + 1}" Type="${t}" Target="${g}"/>`).join('')}</Relationships>`);
+  zip.file('xl/styles.xml', styles);
   zip.file('xl/worksheets/sheet1.xml', sheet);
-  let ct = await zip.file('[Content_Types].xml').async('string');
-  for (const [e, t] of [['jpeg', 'image/jpeg'], ['png', 'image/png']]) if (!ct.includes(`Extension="${e}"`)) ct = ct.replace('<Override', `<Default Extension="${e}" ContentType="${t}"/><Override`);
-  ct = ct.replace('</Types>', '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>');
-  zip.file('[Content_Types].xml', ct);
-  return new Blob([await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' })], { type });
+  if (n) {
+    const ix = Array.from({ length: n }, (_, i) => i);
+    for (const i of ix) zip.file(`xl/media/image${i + 1}.${media[i].ext}`, await media[i].blob.arrayBuffer());
+    zip.file('xl/metadata.xml', X + `<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="1"><metadataType name="XLRICHVALUE" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1"/></metadataTypes><futureMetadata name="XLRICHVALUE" count="${n}">${ix.map(i => `<bk><extLst><ext uri="{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"><xlrd:rvb i="${i}"/></ext></extLst></bk>`).join('')}</futureMetadata><valueMetadata count="${n}">${ix.map(i => `<bk><rc t="1" v="${i}"/></bk>`).join('')}</valueMetadata></metadata>`);
+    zip.file('xl/richData/rdRichValueTypes.xml', X + `<rvTypesInfo xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata2" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><global><keyFlags><key name="_Self"><flag name="ExcludeFromFile" value="1"/><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_DisplayString"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Flags"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Format"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_SubLabel"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Attribution"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Icon"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Display"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_CanonicalPropertyNames"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_ClassificationId"><flag name="ExcludeFromCalcComparison" value="1"/></key></keyFlags></global></rvTypesInfo>`);
+    zip.file('xl/richData/rdrichvalue.xml', X + `<rvData xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata" count="${n}">${ix.map(i => `<rv s="0"><v>${i}</v><v>5</v></rv>`).join('')}</rvData>`);
+    zip.file('xl/richData/rdrichvaluestructure.xml', X + `<rvStructures xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata" count="1"><s t="_localImage"><k n="_rvRel:LocalImageIdentifier" t="i"/><k n="CalcOrigin" t="i"/></s></rvStructures>`);
+    zip.file('xl/richData/richValueRel.xml', X + `<richValueRels xmlns="http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel" xmlns:r="${R}">${ix.map(i => `<rel r:id="rId${i + 1}"/>`).join('')}</richValueRels>`);
+    zip.file('xl/richData/_rels/richValueRel.xml.rels', X + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${ix.map(i => `<Relationship Id="rId${i + 1}" Type="${R}/image" Target="../media/image${i + 1}.${media[i].ext}"/>`).join('')}</Relationships>`);
+  }
+  return new Blob([await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 const recItem = r => ({ id: r.id, ref: r.ref, planId: r.planId, roomId: r.roomId, room: roomLabel(r), work: r.work || '', contractor: r.contractor || '', contractor2: r.contractor2 || '', category: r.category, status: r.status, location: r.location, element: r.element || '', description: r.description, action: r.action, trade: r.trade, photoIds: r.photos.map(p => p.id), pin: r.pin });
 $('#pdfBtn').onclick = () => {
